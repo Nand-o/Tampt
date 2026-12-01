@@ -1,0 +1,248 @@
+import pytest
+
+from app.providers.base import Draft
+from conftest import INSTALL, answered, body, skipped
+
+
+def post(client, payload, headers=INSTALL):
+    return client.post("/v1/compose", json=payload, headers=headers)
+
+
+def test_healthz(client):
+    assert client.get("/healthz").json() == {"status": "ok"}
+
+
+# ---------- Validasi input ----------
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda b: b.update(initialInput="   "),
+        lambda b: b.update(initialInput="x" * 3001),
+        lambda b: b.update(schemaVersion=2),
+        lambda b: b.update(depth="extreme"),
+        lambda b: b.update(purpose="music"),
+        lambda b: b.update(turns=[answered(i, f"f{i}") for i in range(1, 7)]),
+        lambda b: b.update(turns=[answered(1, "a"), answered(1, "b")]),
+        lambda b: b.update(turns=[{**answered(1, "a"), "answer": ""}]),
+        lambda b: b.update(turns=[{**skipped(1, "a"), "answer": "isi"}]),
+        lambda b: b.update(turns=[answered(1, "a", "x" * 601)]),
+        lambda b: b.update(extra="no"),
+    ],
+)
+def test_invalid_input_rejected(client, mutate):
+    b = body()
+    mutate(b)
+    r = post(client, b)
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_payload_too_large(client):
+    b = body()
+    b["turns"] = []
+    raw = '{"pad":"' + "x" * 40000 + '"}'
+    r = client.post("/v1/compose", content=raw, headers={**INSTALL, "Content-Type": "application/json"})
+    assert r.status_code == 413
+    assert r.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+
+
+def test_missing_install_id(client):
+    r = post(client, body(), headers={})
+    assert r.status_code == 422
+
+
+def test_app_key_enforced(make_client):
+    c = make_client(app_key="rahasia")
+    assert post(c, body()).json()["error"]["code"] == "APP_CHECK_REQUIRED"
+    ok = post(c, body(), headers={**INSTALL, "X-Tampt-Key": "rahasia"})
+    assert ok.status_code == 200
+
+
+# ---------- Alur dan batas mode ----------
+
+def test_ambiguous_learning_asks_one_question(client):
+    r = post(client, body("Bantu aku belajar JOIN buat kuis"))
+    data = r.json()
+    assert r.status_code == 200
+    assert data["kind"] == "question"
+    assert data["purposeResolved"] == "learning"
+    assert data["question"]["id"] == "q1"
+    assert 0 < len(data["question"]["options"]) <= 4
+
+
+def test_complete_prompt_goes_straight_to_result(client):
+    text = ("Buat tiga soal latihan INNER JOIN untuk mahasiswa pemula dengan dua tabel contoh kecil, "
+            "lalu letakkan kunci jawaban dan pembahasan setelah semua soal, dalam bahasa Indonesia yang santai")
+    for depth in ("quick", "balanced", "deep"):
+        data = post(client, body(text, depth=depth)).json()
+        assert data["kind"] == "result", depth
+        assert data["result"]["readiness"] == "ready"
+
+
+@pytest.mark.parametrize("depth,limit", [("quick", 1), ("balanced", 3), ("deep", 5)])
+def test_mode_limit_forces_result(client, depth, limit):
+    text = "Bantu aku belajar #fake-always-ask"
+    turns = []
+    for i in range(1, limit + 1):
+        data = post(client, body(text, depth=depth, turns=turns)).json()
+        assert data["kind"] == "question", (depth, i)
+        q = data["question"]
+        turns.append(answered(i, q["field"]))
+    data = post(client, body(text, depth=depth, turns=turns)).json()
+    assert data["kind"] == "result"
+
+
+def test_lowered_depth_accepts_history_and_finalizes(client):
+    turns = [answered(1, "output_format"), answered(2, "level"), answered(3, "scope")]
+    data = post(client, body("Bantu aku belajar #fake-always-ask", depth="quick", turns=turns)).json()
+    assert data["kind"] == "result"
+
+
+def test_finalize_returns_result_even_when_ambiguous(client):
+    data = post(client, body("Bantu aku belajar", intent="finalize")).json()
+    assert data["kind"] == "result"
+
+
+def test_skipped_turn_counts_toward_limit(client):
+    data = post(client, body("Bantu aku belajar #fake-always-ask", depth="quick", turns=[skipped(1, "output_format")])).json()
+    assert data["kind"] == "result"
+
+
+def test_does_not_repeat_answered_field(client):
+    data = post(client, body("Bantu aku belajar JOIN", turns=[answered(1, "output_format", "Latihan soal")])).json()
+    assert data["kind"] == "question"
+    assert data["question"]["field"] != "output_format"
+    assert data["question"]["id"] == "q2"
+
+
+def test_summary_without_source_needs_input(client):
+    text = "Buat prompt untuk merangkum teks berikut jadi lima poin singkat"
+    data = post(client, body(text, depth="quick", turns=[skipped(1, "source_text")])).json()
+    assert data["kind"] == "result"
+    assert data["purposeResolved"] == "general"
+    res = data["result"]
+    assert res["readiness"] == "needs_input"
+    assert res["unresolved"][0]["placeholder"] == "[[TEKS_SUMBER]]"
+    assert "[[TEKS_SUMBER]]" in res["prompt"]
+
+
+@pytest.mark.parametrize("purpose", ["learning", "writing", "coding"])
+def test_explicit_purpose_respected(client, purpose):
+    data = post(client, body("Bantu ringkas ini", purpose=purpose)).json()
+    assert data["purposeResolved"] == purpose
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Buat pengumuman latihan presentasi di grup", "writing"),
+        ("Daftar Flutter saya tidak berubah saat refresh", "coding"),
+        ("Bantu aku belajar normalisasi basis data", "learning"),
+        ("Bantu aku rencanakan liburan", "general"),
+    ],
+)
+def test_auto_routing(client, text, expected):
+    assert post(client, body(text)).json()["purposeResolved"] == expected
+
+
+# ---------- Kegagalan ----------
+
+@pytest.mark.parametrize(
+    "tag,status,code",
+    [
+        ("#fake-timeout", 504, "MODEL_TIMEOUT"),
+        ("#fake-blocked", 422, "CONTENT_BLOCKED"),
+        ("#fake-broken", 502, "MODEL_INVALID_OUTPUT"),
+        ("#fake-unavail", 503, "MODEL_UNAVAILABLE"),
+    ],
+)
+def test_provider_failures(client, tag, status, code):
+    b = body(f"Bantu aku {tag}")
+    r = post(client, b)
+    assert r.status_code == status
+    assert r.json()["error"]["code"] == code
+    assert r.json()["requestId"] == b["requestId"]
+
+
+class StubProvider:
+    name = "stub"
+    model = "stub"
+
+    def __init__(self, draft):
+        self.draft = draft
+        self.calls = 0
+
+    def compose(self, req, allow_question):
+        self.calls += 1
+        return self.draft
+
+
+def test_question_rejected_when_finalizing(make_client):
+    stub = StubProvider(Draft(kind="question", question={"field": "x", "text": "?", "options": []}))
+    r = post(make_client(stub), body(intent="finalize"))
+    assert r.status_code == 502
+
+
+def test_ready_with_unresolved_is_rejected(make_client):
+    stub = StubProvider(Draft(kind="result", result={
+        "prompt": "Ringkas [[TEKS]]", "readiness": "ready",
+        "unresolved": [{"field": "t", "label": "Teks", "placeholder": "[[TEKS]]"}], "refinements": []}))
+    assert post(make_client(stub), body()).status_code == 502
+
+
+def test_placeholder_missing_from_prompt_is_rejected(make_client):
+    stub = StubProvider(Draft(kind="result", result={
+        "prompt": "Ringkas teks", "readiness": "needs_input",
+        "unresolved": [{"field": "t", "label": "Teks", "placeholder": "[[TEKS]]"}], "refinements": []}))
+    assert post(make_client(stub), body()).status_code == 502
+
+
+def test_fenced_prompt_rejected(make_client):
+    stub = StubProvider(Draft(kind="result", result={
+        "prompt": "```\nhalo\n```", "readiness": "ready", "unresolved": [], "refinements": []}))
+    assert post(make_client(stub), body()).status_code == 502
+
+
+def test_explicit_purpose_overrides_model(make_client):
+    stub = StubProvider(Draft(kind="result", purpose="coding", result={
+        "prompt": "Halo", "readiness": "ready", "unresolved": [], "refinements": []}))
+    assert post(make_client(stub), body(purpose="writing")).json()["purposeResolved"] == "writing"
+
+
+# ---------- Kuota ----------
+
+def test_quota_per_install(make_client):
+    c = make_client(daily_limit_install=2)
+    assert post(c, body()).status_code == 200
+    assert post(c, body()).status_code == 200
+    r = post(c, body())
+    assert r.status_code == 429
+    assert r.json()["error"]["code"] == "RATE_LIMITED"
+    assert int(r.headers["Retry-After"]) > 0
+    other = post(c, body(), headers={"X-Install-Id": "install-lain-0002"})
+    assert other.status_code == 200
+
+
+def test_quota_counts_failed_calls(make_client):
+    c = make_client(daily_limit_install=1)
+    assert post(c, body("x #fake-timeout")).status_code == 504
+    assert post(c, body()).status_code == 429
+
+
+def test_quota_global(make_client):
+    c = make_client(daily_limit_global=1)
+    assert post(c, body()).status_code == 200
+    assert post(c, body(), headers={"X-Install-Id": "install-lain-0002"}).status_code == 429
+
+
+def test_invalid_request_does_not_consume_quota(make_client):
+    c = make_client(daily_limit_install=1)
+    assert post(c, body("   ")).status_code == 422
+    assert post(c, body()).status_code == 200
+
+
+def test_generation_kill_switch(make_client):
+    r = post(make_client(generation_enabled=False), body())
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "GENERATION_DISABLED"
