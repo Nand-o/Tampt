@@ -1,0 +1,199 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tampt/data/api/compose_api.dart';
+import 'package:tampt/data/models.dart';
+import 'package:tampt/data/session_repository.dart';
+import 'package:tampt/features/session/session_controller.dart';
+
+import 'support/fakes.dart';
+
+void main() {
+  late SessionRepository repo;
+  late ScriptedApi api;
+  late SessionController c;
+
+  setUp(() async {
+    repo = await memoryRepository();
+    api = ScriptedApi(untilLimit);
+    c = SessionController(repository: repo, api: api);
+  });
+
+  Future<void> startBalanced([String text = 'Bantu aku belajar JOIN']) =>
+      c.start(input: text, purpose: Purpose.auto, depth: Depth.balanced);
+
+  test('mulai sesi menyimpan draf dan menampilkan pertanyaan pertama', () async {
+    await startBalanced();
+    final s = c.session!;
+    expect(s.status, SessionStatus.clarifying);
+    expect(s.pendingQuestion!.id, 'q1');
+    expect(s.purposeResolved, ResolvedPurpose.learning);
+    expect((await repo.get(s.id))!.pendingQuestion!.id, 'q1');
+    expect(api.requests.single.turns, isEmpty);
+  });
+
+  test('prompt lengkap langsung menjadi hasil dengan nol pertanyaan', () async {
+    api.responder = (r) => result(r);
+    await startBalanced();
+    expect(c.session!.status, SessionStatus.completed);
+    expect(c.session!.turns, isEmpty);
+  });
+
+  test('jawab dan lewati masuk hitungan sampai batas Seimbang', () async {
+    await startBalanced();
+    await c.answer('Latihan soal');
+    await c.skip();
+    expect(c.session!.turns.length, 2);
+    expect(c.session!.turns[1].outcome, TurnOutcome.skipped);
+    expect(c.visibleQuestionCount, 3);
+    await c.answer('Pemula');
+    expect(c.session!.status, SessionStatus.completed);
+    expect(api.requests.last.turns.length, 3);
+    expect(api.requests.last.turns.map((t) => t.position), [1, 2, 3]);
+  });
+
+  test('Buat sekarang memakai jawaban aktif yang sudah diketik', () async {
+    await startBalanced();
+    await c.setDraftAnswer('Ringkasan');
+    await c.finalizeNow();
+    final req = api.requests.last;
+    expect(req.intent, ComposeIntent.finalize);
+    expect(req.turns.single.answer, 'Ringkasan');
+    expect(c.session!.status, SessionStatus.completed);
+    expect(c.session!.turns.single.outcome, TurnOutcome.answered);
+  });
+
+  test('Buat sekarang dengan jawaban kosong dicatat sebagai dilewati', () async {
+    await startBalanced();
+    await c.finalizeNow();
+    expect(api.requests.last.turns.single.outcome, TurnOutcome.skipped);
+  });
+
+  test('gagal mempertahankan pertanyaan, draf jawaban, dan aksi untuk coba lagi', () async {
+    await startBalanced();
+    api.responder = (_) => throw const ApiException(ApiFailureKind.offline, 'OFFLINE', 'x');
+    await c.answer('Latihan soal');
+    expect(c.error!.kind, ApiFailureKind.offline);
+    expect(c.session!.turns, isEmpty);
+    expect(c.session!.pendingQuestion!.id, 'q1');
+    expect(c.session!.draftAnswer, 'Latihan soal');
+
+    // Restart aplikasi: aksi tertunda dibaca ulang dari SQLite.
+    final restarted = SessionController(repository: repo, api: api);
+    await restarted.load(c.session!.id);
+    expect(restarted.session!.pendingAction!.activeAnswer, 'Latihan soal');
+
+    api.responder = untilLimit;
+    await restarted.resume();
+    expect(restarted.session!.turns.single.answer, 'Latihan soal');
+    expect(restarted.session!.pendingQuestion!.id, 'q2');
+    final ids = api.requests.map((r) => r.requestId).toSet();
+    expect(ids.length, api.requests.length, reason: 'retry memakai requestId baru');
+  });
+
+  test('aksi ganda saat loading hanya mengirim satu request', () async {
+    await startBalanced();
+    final gate = Completer<ComposeResponse>();
+    api.responder = (r) => gate.future;
+    final f1 = c.answer('A');
+    final f2 = c.answer('B');
+    final f3 = c.skip();
+    gate.complete(question(api.requests.last));
+    await Future.wait([f1, f2, f3]);
+    expect(api.requests.length, 2);
+  });
+
+  test('menurunkan kedalaman tidak memicu request dan aksi berikutnya menyusun hasil', () async {
+    await c.start(input: 'x', purpose: Purpose.auto, depth: Depth.deep);
+    await c.answer('a');
+    await c.answer('b');
+    final before = api.requests.length;
+    await c.setDepth(Depth.quick);
+    expect(api.requests.length, before);
+    expect(c.session!.turns.length, 2);
+    await c.answer('c');
+    expect(api.requests.last.depth, Depth.quick);
+    expect(c.session!.status, SessionStatus.completed);
+  });
+
+  test('revisi jawaban membuang cabang setelahnya dan mengabaikan respons lama', () async {
+    await c.start(input: 'x', purpose: Purpose.auto, depth: Depth.deep);
+    await c.answer('ringkasan');
+    await c.answer('pemula');
+    expect(c.session!.turns.length, 2);
+
+    final gate = Completer<ComposeResponse>();
+    api.responder = (r) => gate.future;
+    final pending = c.answer('jawaban 3');
+    // Revisi tidak diizinkan saat request berjalan.
+    expect(await c.reviseAnswer(1, 'latihan'), isFalse);
+    gate.complete(question(api.requests.last));
+    await pending;
+
+    expect(await c.reviseAnswer(1, 'latihan'), isTrue);
+    final s = c.session!;
+    expect(s.turns.length, 1);
+    expect(s.turns.single.answer, 'latihan');
+    expect(s.status, SessionStatus.draft);
+    expect(s.pendingQuestion, isNull);
+    expect(s.revision, 1);
+
+    api.responder = untilLimit;
+    await c.resume();
+    expect(api.requests.last.turns.single.answer, 'latihan');
+  });
+
+  test('respons yang datang setelah revisi tidak mengisi cabang baru', () async {
+    await startBalanced();
+    final gate = Completer<ComposeResponse>();
+    api.responder = (r) => gate.future;
+    final pending = c.answer('A');
+    // Simulasikan sesi dibuka ulang (misal dari riwayat) dengan revisi baru.
+    final s = c.session!;
+    await repo.save(s.copyWith(revision: s.revision + 5));
+    await c.load(s.id);
+    gate.complete(result(api.requests.last));
+    await pending;
+    expect(c.session!.status, isNot(SessionStatus.completed));
+  });
+
+  test('revisi input awal menghapus seluruh turn', () async {
+    await startBalanced();
+    await c.answer('a');
+    await c.reviseInput(input: 'Bantu aku menulis email', purpose: Purpose.writing);
+    expect(c.session!.turns, isEmpty);
+    expect(c.session!.purpose, Purpose.writing);
+    expect(c.session!.initialInput, 'Bantu aku menulis email');
+  });
+
+  test('respons untuk sesi yang sudah dihapus tidak menghidupkannya lagi', () async {
+    await startBalanced();
+    final gate = Completer<ComposeResponse>();
+    api.responder = (r) => gate.future;
+    final pending = c.answer('A');
+    await repo.delete(c.session!.id);
+    gate.complete(result(api.requests.last));
+    await pending;
+    expect(await repo.list(), isEmpty);
+    expect(c.session, isNull);
+  });
+
+  test('edit hasil disimpan dan status isian mengikuti teks editor', () async {
+    api.responder = (r) => result(r,
+        prompt: 'Ringkas:\n[[TEKS_SUMBER]]',
+        unresolved: const [Unresolved(field: 'source_text', label: 'Teks', placeholder: '[[TEKS_SUMBER]]')]);
+    await startBalanced();
+    expect(c.session!.needsInput, isTrue);
+    await c.updateEditedPrompt('Ringkas:\nIni teksnya');
+    expect(c.session!.isEdited, isTrue);
+    expect(c.session!.needsInput, isFalse);
+    final reloaded = await repo.get(c.session!.id);
+    expect(reloaded!.currentPrompt, 'Ringkas:\nIni teksnya');
+  });
+
+  test('hapus semua mengosongkan riwayat', () async {
+    await startBalanced();
+    await repo.deleteAll();
+    expect(await repo.list(), isEmpty);
+  });
+}

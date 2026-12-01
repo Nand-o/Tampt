@@ -1,0 +1,166 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import '../models.dart';
+
+/// Kategori kegagalan yang menentukan jalur pemulihan di UI (WF-07).
+enum ApiFailureKind { offline, timeout, model, quota, blocked, access, invalid, disabled }
+
+class ApiException implements Exception {
+  const ApiException(this.kind, this.code, this.message, {this.retryAfter});
+  final ApiFailureKind kind;
+  final String code;
+  final String message;
+  final Duration? retryAfter;
+
+  @override
+  String toString() => 'ApiException($code)';
+}
+
+class ComposeRequest {
+  const ComposeRequest({
+    required this.requestId,
+    required this.intent,
+    required this.purpose,
+    required this.depth,
+    required this.initialInput,
+    required this.turns,
+  });
+
+  final String requestId;
+  final ComposeIntent intent;
+  final Purpose purpose;
+  final Depth depth;
+  final String initialInput;
+  final List<Turn> turns;
+
+  Map<String, dynamic> toJson() => {
+        'schemaVersion': 1,
+        'requestId': requestId,
+        'intent': intent.name,
+        'purpose': purpose.wire,
+        'depth': depth.wire,
+        'initialInput': initialInput,
+        'turns': turns.map((t) => t.toWire()).toList(),
+      };
+}
+
+class ComposeResponse {
+  const ComposeResponse({required this.requestId, required this.purposeResolved, this.question, this.result});
+  final String requestId;
+  final ResolvedPurpose purposeResolved;
+  final Question? question;
+  final ComposeResult? result;
+
+  factory ComposeResponse.fromJson(Map<String, dynamic> j) {
+    final rid = j['requestId'] as String;
+    final kind = j['kind'];
+    return ComposeResponse(
+      requestId: rid,
+      purposeResolved: ResolvedPurpose.fromWire(j['purposeResolved'] as String?) ?? ResolvedPurpose.general,
+      question: kind == 'question' ? Question.fromJson((j['question'] as Map).cast(), outputRef: rid) : null,
+      result: kind == 'result' ? ComposeResult.fromJson((j['result'] as Map).cast(), outputRef: rid) : null,
+    );
+  }
+}
+
+enum ReportReason {
+  inaccurate('inaccurate', 'Tidak akurat atau mengarang fakta'),
+  irrelevant('irrelevant', 'Tidak sesuai permintaan'),
+  offensive('offensive', 'Menyinggung atau tidak pantas'),
+  harmful('harmful', 'Berbahaya'),
+  other('other', 'Lainnya');
+
+  const ReportReason(this.wire, this.label);
+  final String wire;
+  final String label;
+}
+
+abstract interface class ComposeApi {
+  Future<ComposeResponse> compose(ComposeRequest req);
+  Future<String> report({
+    required String outputRef,
+    required String outputKind,
+    required ReportReason reason,
+    String? excerpt,
+  });
+}
+
+class HttpComposeApi implements ComposeApi {
+  HttpComposeApi({required this.baseUrl, required this.installId, this.appKey = '', http.Client? client})
+      : _client = client ?? http.Client();
+
+  final String baseUrl;
+  final String installId;
+  final String appKey;
+  final http.Client _client;
+  static const timeout = Duration(seconds: 30);
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        'X-Install-Id': installId,
+        if (appKey.isNotEmpty) 'X-Tampt-Key': appKey,
+      };
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
+    final http.Response res;
+    try {
+      res = await _client
+          .post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
+          .timeout(timeout);
+    } on TimeoutException {
+      throw const ApiException(ApiFailureKind.timeout, 'CLIENT_TIMEOUT', 'Server terlalu lama merespons.');
+    } on SocketException {
+      throw const ApiException(ApiFailureKind.offline, 'OFFLINE', 'Tidak ada koneksi ke server.');
+    } on http.ClientException {
+      throw const ApiException(ApiFailureKind.offline, 'OFFLINE', 'Tidak ada koneksi ke server.');
+    }
+    Map<String, dynamic> data;
+    try {
+      data = (jsonDecode(utf8.decode(res.bodyBytes)) as Map).cast<String, dynamic>();
+    } catch (_) {
+      throw const ApiException(ApiFailureKind.model, 'BAD_RESPONSE', 'Respons server tidak dapat dibaca.');
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) return data;
+    final err = (data['error'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final code = err['code'] as String? ?? 'HTTP_${res.statusCode}';
+    final msg = err['message'] as String? ?? 'Terjadi kesalahan.';
+    final retry = int.tryParse(res.headers['retry-after'] ?? '');
+    throw ApiException(_kindFor(code, res.statusCode), code, msg,
+        retryAfter: retry == null ? null : Duration(seconds: retry));
+  }
+
+  static ApiFailureKind _kindFor(String code, int status) => switch (code) {
+        'RATE_LIMITED' => ApiFailureKind.quota,
+        'CONTENT_BLOCKED' => ApiFailureKind.blocked,
+        'APP_CHECK_REQUIRED' => ApiFailureKind.access,
+        'INVALID_INPUT' || 'PAYLOAD_TOO_LARGE' => ApiFailureKind.invalid,
+        'MODEL_TIMEOUT' => ApiFailureKind.timeout,
+        'GENERATION_DISABLED' => ApiFailureKind.disabled,
+        _ => ApiFailureKind.model,
+      };
+
+  @override
+  Future<ComposeResponse> compose(ComposeRequest req) async =>
+      ComposeResponse.fromJson(await _post('/v1/compose', req.toJson()));
+
+  @override
+  Future<String> report({
+    required String outputRef,
+    required String outputKind,
+    required ReportReason reason,
+    String? excerpt,
+  }) async {
+    final data = await _post('/v1/reports', {
+      'schemaVersion': 1,
+      'outputRef': outputRef,
+      'outputKind': outputKind,
+      'reason': reason.wire,
+      'excerpt': ?excerpt,
+    });
+    return data['reportId'] as String;
+  }
+}
