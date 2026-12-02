@@ -5,12 +5,28 @@ import 'package:sqflite/sqflite.dart';
 import 'db/tampt_database.dart';
 import 'models.dart';
 
-/// Penyimpanan sesi lokal. Setiap perubahan konteks dilakukan dalam satu transaksi.
-class SessionRepository {
+/// Kontrak penyimpanan sesi lokal.
+abstract interface class SessionStore {
+  Future<List<Session>> list();
+  Future<Session?> get(String id);
+
+  /// Simpan sesi beserta seluruh turn aktifnya (cabang lama dibuang).
+  /// Mengembalikan false bila sesi sudah dihapus (respons terlambat tidak menghidupkannya lagi).
+  Future<bool> save(Session s, {bool allowCreate = false});
+
+  /// Simpan kolom ringan tanpa menyentuh turn. Kunci: draft_answer, edited_prompt, depth.
+  Future<void> patch(String id, Map<String, Object?> values);
+  Future<void> delete(String id);
+  Future<void> deleteAll();
+}
+
+/// Penyimpanan sesi SQLite. Setiap perubahan konteks dilakukan dalam satu transaksi.
+class SessionRepository implements SessionStore {
   SessionRepository(this._database);
   final TamptDatabase _database;
   Database get _db => _database.db;
 
+  @override
   Future<List<Session>> list() async {
     final rows = await _db.query('sessions', orderBy: 'updated_at DESC');
     final out = <Session>[];
@@ -20,14 +36,14 @@ class SessionRepository {
     return out;
   }
 
+  @override
   Future<Session?> get(String id) async {
     final rows = await _db.query('sessions', where: 'id = ?', whereArgs: [id], limit: 1);
     if (rows.isEmpty) return null;
     return _fromRow(rows.first, await _turns(_db, id));
   }
 
-  /// Simpan sesi beserta seluruh turn aktifnya (cabang lama dibuang).
-  /// Mengembalikan false bila sesi sudah dihapus (respons yang datang terlambat tidak menghidupkannya lagi).
+  @override
   Future<bool> save(Session s, {bool allowCreate = false}) {
     return _db.transaction((txn) async {
       final exists = (await txn.query('sessions', columns: ['id'], where: 'id = ?', whereArgs: [s.id])).isNotEmpty;
@@ -50,16 +66,18 @@ class SessionRepository {
     });
   }
 
-  /// Simpan kolom ringan (draf jawaban, teks editor, kedalaman) tanpa menyentuh turn.
+  @override
   Future<void> patch(String id, Map<String, Object?> values) =>
       _db.update('sessions', {...values, 'updated_at': DateTime.now().millisecondsSinceEpoch},
           where: 'id = ?', whereArgs: [id]);
 
+  @override
   Future<void> delete(String id) => _db.transaction((txn) async {
         await txn.delete('turns', where: 'session_id = ?', whereArgs: [id]);
         await txn.delete('sessions', where: 'id = ?', whereArgs: [id]);
       });
 
+  @override
   Future<void> deleteAll() => _db.transaction((txn) async {
         await txn.delete('turns');
         await txn.delete('sessions');

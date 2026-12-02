@@ -1,0 +1,238 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../app_services.dart';
+import '../../core/config.dart';
+import '../../core/theme/tampt_colors.dart';
+import '../../core/theme/tampt_type.dart';
+import '../../core/widgets/controls.dart';
+import '../../data/models.dart';
+import '../home/home_sheets.dart';
+import 'clarify_view.dart';
+import 'result_view.dart';
+import 'session_controller.dart';
+import 'status_views.dart';
+
+class SessionScreen extends StatelessWidget {
+  const SessionScreen({super.key, required this.sessionId, this.autoStart = false});
+  final String sessionId;
+
+  /// true bila baru dibuat dari beranda: langsung kirim aksi pertama.
+  final bool autoStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final services = context.read<AppServices>();
+    return ChangeNotifierProvider(
+      create: (_) {
+        final c = SessionController(repository: services.sessions, api: services.api);
+        c.load(sessionId).then((s) {
+          if (autoStart && s != null && s.status == SessionStatus.draft) c.resume();
+        });
+        return c;
+      },
+      child: const _SessionBody(),
+    );
+  }
+}
+
+class _SessionBody extends StatelessWidget {
+  const _SessionBody();
+
+  void _back(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<SessionController>();
+    final s = c.session;
+    final tc = context.tc;
+    Widget body;
+    if (s == null) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (c.busy) {
+      final composing = c.busyIntent == ComposeIntent.finalize || s.turns.length + 1 >= s.depth.limit;
+      body = WaitingView(composing: composing, onBack: () => _back(context));
+    } else if (c.error != null) {
+      body = ErrorView(
+        error: c.error!,
+        onBack: () => _back(context),
+        onRetry: c.resume,
+        onEditInput: () => _editIdea(context, c),
+      );
+    } else if (s.status == SessionStatus.completed && s.generatedResult != null) {
+      body = ResultView(
+        key: ValueKey('result-${s.revision}-${s.generatedResult!.outputRef}'),
+        controller: c,
+        onBack: () => _back(context),
+        onMore: () => _resultMenu(context, c),
+      );
+    } else if (s.status == SessionStatus.clarifying && s.pendingQuestion != null) {
+      body = ClarifyView(
+        controller: c,
+        onBack: () => _back(context),
+        onMore: () => _clarifyMenu(context, c),
+        onEditIdea: () => _editIdea(context, c),
+      );
+    } else {
+      body = DraftView(
+        session: s,
+        onBack: () => _back(context),
+        onContinue: c.resume,
+        onEdit: () => _editIdea(context, c),
+      );
+    }
+    return Scaffold(
+      backgroundColor: tc.surfaceCanvas,
+      body: AnimatedSwitcher(duration: const Duration(milliseconds: 220), child: body),
+    );
+  }
+
+  /// CL-06 · Menu lainnya.
+  Future<void> _clarifyMenu(BuildContext context, SessionController c) async {
+    final s = c.session!;
+    final action = await showTamptSheet<String>(
+      context,
+      title: 'Opsi sesi',
+      builder: (ctx) => Column(children: [
+        ChoiceSlab(
+          label: 'Ubah kedalaman',
+          subtitle: 'Saat ini ${s.depth.label} · hingga ${s.depth.limit} pertanyaan',
+          leadingIcon: Symbols.tune_rounded,
+          onTap: () => Navigator.pop(ctx, 'depth'),
+        ),
+        const SizedBox(height: 8),
+        ChoiceSlab(
+          label: 'Ubah ide atau tujuan',
+          subtitle: 'Klarifikasi dimulai ulang dari ide yang baru',
+          leadingIcon: Symbols.history_edu_rounded,
+          onTap: () => Navigator.pop(ctx, 'idea'),
+        ),
+      ]),
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case 'depth':
+        final d = await showDepthSheet(
+          context,
+          s.depth,
+          note: 'Jawabanmu tetap dipakai. Batas baru berlaku pada aksi berikutnya.',
+        );
+        if (d != null && d != s.depth) {
+          await c.setDepth(d);
+          if (context.mounted && c.visibleQuestionCount >= d.limit) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Batas ${d.label} tercapai. Jawab pertanyaan ini untuk menyusun hasil.')),
+            );
+          }
+        }
+      case 'idea':
+        await _editIdea(context, c);
+    }
+  }
+
+  Future<void> _resultMenu(BuildContext context, SessionController c) async {
+    final action = await showTamptSheet<String>(
+      context,
+      title: 'Opsi hasil',
+      builder: (ctx) => Column(children: [
+        ChoiceSlab(
+          label: 'Ubah ide atau tujuan',
+          subtitle: 'Hasil ini akan diganti oleh klarifikasi baru',
+          leadingIcon: Symbols.history_edu_rounded,
+          onTap: () => Navigator.pop(ctx, 'idea'),
+        ),
+        const SizedBox(height: 8),
+        ChoiceSlab(
+          label: 'Mulai sesi baru',
+          subtitle: 'Hasil ini tetap tersimpan di Riwayat',
+          leadingIcon: Symbols.add_rounded,
+          onTap: () => Navigator.pop(ctx, 'new'),
+        ),
+      ]),
+    );
+    if (!context.mounted) return;
+    if (action == 'new') {
+      context.go('/');
+    } else if (action == 'idea') {
+      await _editIdea(context, c);
+    }
+  }
+
+  /// REV-03 · Ubah ide atau tujuan. Turn turunan dibuang setelah konfirmasi.
+  Future<void> _editIdea(BuildContext context, SessionController c) async {
+    final s = c.session;
+    if (s == null || c.busy) return;
+    final text = TextEditingController(text: s.initialInput);
+    var purpose = s.purpose;
+    final hasContext = s.turns.isNotEmpty || s.generatedResult != null;
+    final saved = await showTamptSheet<bool>(
+      context,
+      title: 'Ubah ide atau tujuan',
+      description: hasContext
+          ? (s.isEdited
+              ? 'Jawaban sebelumnya dan hasil yang sudah kamu edit akan diganti oleh klarifikasi baru.'
+              : 'Jawaban sebelumnya akan dihapus dan klarifikasi dimulai ulang.')
+          : null,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
+        final tc = ctx.tc;
+        final len = text.text.length;
+        final invalid = text.text.trim().isEmpty || len > AppConfig.maxInputChars;
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            decoration: BoxDecoration(color: tc.surfaceSunken, borderRadius: BorderRadius.circular(TamptRadius.slab)),
+            child: Column(children: [
+              TextField(
+                controller: text,
+                minLines: 3,
+                maxLines: 6,
+                autofocus: true,
+                onChanged: (_) => setSheet(() {}),
+                style: TamptType.bodyDefault.copyWith(color: tc.textPrimary),
+                decoration: const InputDecoration.collapsed(hintText: 'Tulis idemu'),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text('${formatCount(len)}/${formatCount(AppConfig.maxInputChars)}',
+                    style: TamptType.data.copyWith(color: len > AppConfig.maxInputChars ? tc.feedbackError : tc.textTertiary)),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final p in Purpose.values)
+              ChoiceChip(
+                label: Text(p.label),
+                selected: p == purpose,
+                onSelected: (_) => setSheet(() => purpose = p),
+                showCheckmark: false,
+                labelStyle: TamptType.support.copyWith(color: p == purpose ? tc.selectedOnFill : tc.textPrimary),
+                selectedColor: tc.selectedFill,
+                backgroundColor: tc.surfaceSunken,
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
+              ),
+          ]),
+          const SizedBox(height: 16),
+          PrimaryButton(
+            label: hasContext ? 'Mulai ulang klarifikasi' : 'Simpan',
+            onPressed: invalid ? null : () => Navigator.pop(ctx, true),
+          ),
+          Center(child: SubtleTextButton(label: 'Batal', onPressed: () => Navigator.pop(ctx, false))),
+        ]);
+      }),
+    );
+    if (saved == true) {
+      await c.reviseInput(input: text.text, purpose: purpose);
+    }
+    text.dispose();
+  }
+}

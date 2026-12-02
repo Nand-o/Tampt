@@ -12,12 +12,12 @@ import '../../data/session_repository.dart';
 /// - Respons diterima hanya bila requestId dan revisi draf masih sama (respons lama diabaikan).
 /// - Aksi yang gagal disimpan sebagai [PendingAction] agar bisa dicoba lagi, termasuk setelah restart.
 class SessionController extends ChangeNotifier {
-  SessionController({required SessionRepository repository, required ComposeApi api, Uuid? uuid})
+  SessionController({required SessionStore repository, required ComposeApi api, Uuid? uuid})
       : _repo = repository,
         _api = api, // ignore: prefer_initializing_formals
         _uuid = uuid ?? const Uuid();
 
-  final SessionRepository _repo;
+  final SessionStore _repo;
   final ComposeApi _api;
   final Uuid _uuid;
 
