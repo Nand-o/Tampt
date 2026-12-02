@@ -1,0 +1,454 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../app_services.dart';
+import '../../core/config.dart';
+import '../../core/theme/tampt_colors.dart';
+import '../../core/theme/tampt_type.dart';
+import '../../core/widgets/brand.dart';
+import '../../core/widgets/controls.dart';
+import '../../core/widgets/titik_susun.dart';
+import '../../data/models.dart';
+import '../../data/settings_store.dart';
+import 'home_sheets.dart';
+
+class Example {
+  const Example(this.label, this.glyph, this.text);
+  final String label;
+  final GlyphKind glyph;
+  final String text;
+}
+
+const examples = [
+  Example('Latihan JOIN untuk kuis', GlyphKind.learning, 'Bantu aku belajar JOIN buat kuis.'),
+  Example('Pengumuman jadwal latihan', GlyphKind.writing,
+      'Buat prompt untuk pengumuman latihan presentasi di grup kelompok.'),
+  Example('Daftar Flutter tidak berubah', GlyphKind.coding,
+      'Daftar Flutter saya tidak terpembarui ketika tombol refresh ditekan.'),
+];
+
+/// HOM-01..04 · Mulai.
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final SettingsStore _settings = context.read<SettingsStore>();
+  late final TextEditingController _text = TextEditingController(text: _settings.homeDraft);
+  final _focus = FocusNode();
+  String? _error;
+  bool _starting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _text.addListener(() {
+      _settings.setHomeDraft(_text.text);
+      if (_error != null && _text.text.trim().isNotEmpty && _text.text.length <= AppConfig.maxInputChars) {
+        setState(() => _error = null);
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _useExample(Example e) async {
+    final current = _text.text.trim();
+    if (current.isNotEmpty && current != e.text) {
+      final ok = await confirmDialog(
+        context,
+        title: 'Ganti dengan contoh?',
+        message: 'Teks yang sudah kamu tulis akan diganti. Contoh tetap bisa kamu sunting.',
+        confirmLabel: 'Ganti',
+      );
+      if (!ok || !mounted) return;
+    }
+    _text.text = e.text;
+    _text.selection = TextSelection.collapsed(offset: e.text.length);
+    _focus.requestFocus();
+  }
+
+  Future<void> _continue() async {
+    final input = _text.text.trim();
+    if (input.isEmpty) {
+      setState(() => _error = 'Tulis dulu idemu, atau pilih salah satu contoh.');
+      _focus.requestFocus();
+      return;
+    }
+    if (_text.text.length > AppConfig.maxInputChars) {
+      setState(() => _error = 'Maksimal ${formatCount(AppConfig.maxInputChars)} karakter. Ringkas teksnya dulu.');
+      return;
+    }
+    if (_starting) return;
+    _focus.unfocus();
+    if (!_settings.noticeAccepted) {
+      final ok = await showDataNoticeSheet(context);
+      if (!ok || !mounted) return;
+      await _settings.acceptNotice();
+    }
+    if (!mounted) return;
+    setState(() => _starting = true);
+    final services = context.read<AppServices>();
+    final now = DateTime.now();
+    final session = Session(
+      id: const Uuid().v4(),
+      initialInput: input,
+      purpose: _settings.homePurpose,
+      depth: _settings.homeDepth,
+      status: SessionStatus.draft,
+      revision: 0,
+      createdAt: now,
+      updatedAt: now,
+      pendingAction: const PendingAction(intent: ComposeIntent.next),
+    );
+    await services.sessions.save(session, allowCreate: true);
+    _text.clear();
+    if (!mounted) return;
+    setState(() => _starting = false);
+    context.push('/session/${session.id}', extra: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.tc;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final width = MediaQuery.sizeOf(context).width;
+    return Scaffold(
+      backgroundColor: c.surfaceCanvas,
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Stack(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 0),
+                        child: _Stage(compact: keyboard, compactType: width <= 360),
+                      ),
+                    ],
+                  ),
+                  Transform.translate(
+                    offset: const Offset(0, -28),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: _Composer(
+                        controller: _text,
+                        focus: _focus,
+                        error: _error,
+                        purpose: _settings.homePurpose,
+                        depth: _settings.homeDepth,
+                        onPurpose: () async {
+                          final p = await showPurposeSheet(context, _settings.homePurpose);
+                          if (p != null) await _settings.setHomeOptions(purpose: p);
+                          if (mounted) setState(() {});
+                        },
+                        onDepth: () async {
+                          final d = await showDepthSheet(context, _settings.homeDepth);
+                          if (d != null) await _settings.setHomeOptions(depth: d);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ),
+                  ),
+                  if (!keyboard) _Examples(onSelect: _useExample),
+                ],
+              ),
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+              child: PrimaryButton(label: 'Lanjut', busy: _starting, onPressed: _continue),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Brand/Stage: panel Rimba atas. Full di HOM-01, compact saat keyboard terbuka (HOM-02).
+class _Stage extends StatelessWidget {
+  const _Stage({required this.compact, required this.compactType});
+  final bool compact;
+  final bool compactType;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.tc;
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surfaceStage,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(TamptRadius.stage)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+              child: Row(
+                children: [
+                  const LogoLockup(),
+                  const Spacer(),
+                  StagePill(
+                    label: 'Riwayat',
+                    icon: Symbols.history_rounded,
+                    onPressed: () => context.push('/history'),
+                  ),
+                  const SizedBox(width: 8),
+                  StageIconButton(
+                    icon: Symbols.settings_rounded,
+                    tooltip: 'Pengaturan',
+                    filled: true,
+                    onPressed: () => context.push('/settings'),
+                  ),
+                ],
+              ),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: compact
+                  ? const SizedBox(height: 40, width: double.infinity)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(20, 4, 20, 0),
+                          child: SizedBox(
+                            height: 144,
+                            child: TitikSusun(state: TitikState.cloud, seed: 8),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 4, 28, 44),
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              'Apa yang ingin\nkamu minta dari AI?',
+                              style: (compactType ? TamptType.displayStageCompact : TamptType.displayStage)
+                                  .copyWith(color: c.textOnStage),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Input/Composer: TextField multiline + pil Tujuan & Kedalaman + penghitung.
+class _Composer extends StatelessWidget {
+  const _Composer({
+    required this.controller,
+    required this.focus,
+    required this.error,
+    required this.purpose,
+    required this.depth,
+    required this.onPurpose,
+    required this.onDepth,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focus;
+  final String? error;
+  final Purpose purpose;
+  final Depth depth;
+  final VoidCallback onPurpose;
+  final VoidCallback onDepth;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.tc;
+    final len = controller.text.length;
+    final over = len > AppConfig.maxInputChars;
+    final near = !over && len >= AppConfig.maxInputChars - 50;
+    final hasError = error != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 14),
+          decoration: BoxDecoration(
+            color: c.surfaceRaised,
+            borderRadius: BorderRadius.circular(TamptRadius.paper),
+            border: Border.all(color: hasError ? c.feedbackError : c.borderComposer, width: hasError ? 1.5 : 1),
+            boxShadow: TamptShadow.composer,
+          ),
+          child: Column(
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 84),
+                child: TextField(
+                  controller: controller,
+                  focusNode: focus,
+                  minLines: 3,
+                  maxLines: 8,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: TamptType.bodyComposer.copyWith(color: c.textPrimary),
+                  decoration: InputDecoration.collapsed(
+                    hintText: 'Tulis idemu, atau tempel prompt lama.',
+                    hintStyle: TamptType.bodyComposer.copyWith(color: c.textSecondary),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  _SettingPill(
+                    icon: Symbols.grain_rounded,
+                    label: purpose.label,
+                    semantics: 'Tujuan: ${purpose.label}. Ubah tujuan',
+                    onTap: onPurpose,
+                  ),
+                  const SizedBox(width: 5),
+                  _SettingPill(
+                    icon: Symbols.more_horiz_rounded,
+                    label: depth.label,
+                    semantics: 'Kedalaman: ${depth.label}. Ubah kedalaman',
+                    onTap: onDepth,
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${formatCount(len)}/${formatCount(AppConfig.maxInputChars)}',
+                    semanticsLabel: '$len dari ${AppConfig.maxInputChars} karakter',
+                    style: TamptType.data.copyWith(
+                      color: over ? c.feedbackError : (near ? c.feedbackAttention : c.textTertiary),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (hasError)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Semantics(
+              liveRegion: true,
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Symbols.error_rounded, size: 18, color: c.feedbackError),
+                const SizedBox(width: 6),
+                Expanded(child: Text(error!, style: TamptType.support.copyWith(color: c.feedbackError))),
+              ]),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Choice/Chip pengaturan di dalam composer (36 dp, area sentuh 48 dp).
+class _SettingPill extends StatelessWidget {
+  const _SettingPill({required this.icon, required this.label, required this.semantics, required this.onTap});
+  final IconData icon;
+  final String label;
+  final String semantics;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.tc;
+    return Semantics(
+      button: true,
+      label: semantics,
+      child: ExcludeSemantics(
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          child: SizedBox(
+            height: 48,
+            child: Center(
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.only(left: 9, right: 6),
+                decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(999)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(icon, size: 15, color: c.accentStrong),
+                  const SizedBox(width: 3),
+                  Text(label, style: TamptType.support.copyWith(color: c.textPrimary)),
+                  Icon(Symbols.keyboard_arrow_down_rounded, size: 16, color: c.textSecondary),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Examples extends StatelessWidget {
+  const _Examples({required this.onSelect});
+  final ValueChanged<Example> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.tc;
+    return Padding(
+      padding: const EdgeInsets.only(top: 0, bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Text('Coba mulai dari', style: TamptType.support.copyWith(color: c.textSecondary)),
+          ),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                for (final e in examples) ...[
+                  Material(
+                    color: c.surfaceSunken,
+                    shape: const StadiumBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => onSelect(e),
+                      child: Container(
+                        height: 40,
+                        padding: const EdgeInsets.only(left: 8, right: 16),
+                        child: Row(children: [
+                          PurposeGlyph(e.glyph),
+                          const SizedBox(width: 8),
+                          Text(e.label, style: TamptType.support.copyWith(color: c.textPrimary)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

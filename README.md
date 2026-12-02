@@ -8,6 +8,13 @@ Tampt is a Flutter-based Android app that turns rough ideas into clear, structur
 - Choose **Quick**, **Balanced**, or **Deep** clarification, with up to one, three, or five questions respectively. Balanced is the default.
 - Review, edit, copy, or share the resulting prompt. Resume drafts and reopen saved prompts from local history.
 
+## Repository layout
+
+| Folder | Contents |
+| --- | --- |
+| `backend/` | FastAPI service (`/v1/compose`, `/v1/reports`) with a deterministic fake provider and a Gemini adapter. See `backend/README.md`. |
+| `mobile/` | Flutter Android app built from the Figma design (Light and Dark). See `mobile/README.md`. |
+
 ## Project status
 
-Initial repository setup for the Mobile Computing course project. Application implementation has yet to begin.
+Core flow implemented: start, purpose and depth, data notice, clarification, result editing, copy and share, local history, and settings. Reporting and answer-level revision are still to come.

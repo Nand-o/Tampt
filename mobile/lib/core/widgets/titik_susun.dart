@@ -131,8 +131,8 @@ class TitikSusunPainter extends CustomPainter {
     final rnd = math.Random(seed);
     double gauss() => (rnd.nextDouble() + rnd.nextDouble() + rnd.nextDouble()) / 3;
     return List.generate(n, (_) {
-      final x = 0.04 + 0.92 * gauss();
-      final y = 0.08 + 0.84 * (0.5 + (gauss() - 0.5) * 1.6).clamp(0.0, 1.0);
+      final x = 0.02 + 0.96 * (rnd.nextDouble() + rnd.nextDouble()) / 2;
+      final y = 0.08 + 0.84 * (0.5 + (gauss() - 0.5) * 2.2).clamp(0.0, 1.0);
       final centerBoost = 1 - ((x - 0.55).abs() * 1.6).clamp(0.0, 1.0);
       final r = 0.6 + rnd.nextDouble() * 1.0 + centerBoost * 1.2 * rnd.nextDouble();
       final a = 0.45 + rnd.nextDouble() * 0.55;
@@ -148,7 +148,7 @@ class TitikSusunPainter extends CustomPainter {
     final row1 = math.max(1, (w * 0.72 / step).floor());
     final row2 = math.max(1, (w * 0.46 / step).floor());
     final rowY1 = h / 2 - 5, rowY2 = h / 2 + 5;
-    final rowX0 = (w - row1 * step) / 2;
+    final rowX0 = step / 2; // R2: baris rapi rata kiri seperti ikon Tampt
     Offset slot(int i) => i < row1
         ? Offset(rowX0 + i * step, rowY1)
         : Offset(rowX0 + (i - row1) * step, rowY2);
@@ -223,21 +223,24 @@ class ProgressCapsules extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.tc;
     final compact = total > 3;
+    final w = compact ? 44.0 : 60.0;
     return Semantics(
       label: 'Pertanyaan $current dari maksimal $total',
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           for (var i = 1; i <= total; i++) ...[
-            if (i > 1) SizedBox(width: compact ? 6 : 8),
-            Expanded(
+            if (i > 1) SizedBox(width: compact ? 6 : 10),
+            SizedBox(
+              width: i == current ? w + 4 : w,
               child: Container(
-                height: 36,
+                height: 34,
                 decoration: BoxDecoration(
                   color: c.surfaceStagePill,
                   borderRadius: BorderRadius.circular(999),
                   border: i == current ? Border.all(color: c.accentDot.withValues(alpha: 0.7), width: 1.2) : null,
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10, vertical: 8),
                 child: CustomPaint(
                   painter: _CapsulePainter(
                     kind: i < current ? 0 : (i == current ? 1 : 2),

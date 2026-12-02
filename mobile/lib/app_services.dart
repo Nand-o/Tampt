@@ -9,7 +9,7 @@ class AppServices {
   AppServices({required this.settings, required this.sessions, required this.api});
 
   final SettingsStore settings;
-  final SessionRepository sessions;
+  final SessionStore sessions;
   final ComposeApi api;
 
   static Future<AppServices> create() async {

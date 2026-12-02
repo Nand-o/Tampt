@@ -70,3 +70,39 @@ ComposeResponse untilLimit(ComposeRequest req) {
   if (req.intent == ComposeIntent.finalize || req.turns.length >= req.depth.limit) return result(req);
   return question(req);
 }
+
+/// Penyimpanan sesi di memori untuk tes widget (I/O SQLite sungguhan tidak selesai di zona fake-async).
+class MemorySessionStore implements SessionStore {
+  final _items = <String, Session>{};
+
+  @override
+  Future<List<Session>> list() async =>
+      _items.values.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+
+  @override
+  Future<Session?> get(String id) async => _items[id];
+
+  @override
+  Future<bool> save(Session s, {bool allowCreate = false}) async {
+    if (!_items.containsKey(s.id) && !allowCreate) return false;
+    _items[s.id] = s;
+    return true;
+  }
+
+  @override
+  Future<void> patch(String id, Map<String, Object?> values) async {
+    final s = _items[id];
+    if (s == null) return;
+    var next = s;
+    if (values.containsKey('draft_answer')) next = next.copyWith(draftAnswer: values['draft_answer'] as String?);
+    if (values.containsKey('edited_prompt')) next = next.copyWith(editedPrompt: values['edited_prompt'] as String?);
+    if (values.containsKey('depth')) next = next.copyWith(depth: Depth.fromWire(values['depth'] as String?));
+    _items[id] = next;
+  }
+
+  @override
+  Future<void> delete(String id) async => _items.remove(id);
+
+  @override
+  Future<void> deleteAll() async => _items.clear();
+}
