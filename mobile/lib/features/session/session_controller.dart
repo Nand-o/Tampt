@@ -1,0 +1,315 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../data/api/compose_api.dart';
+import '../../data/models.dart';
+import '../../data/session_repository.dart';
+
+/// Mengelola satu sesi aktif: klarifikasi, finalisasi, revisi, dan pemulihan (WF-02, WF-03, WF-07).
+///
+/// Aturan penting:
+/// - Hanya satu request aktif; aksi ganda saat loading diabaikan.
+/// - Respons diterima hanya bila requestId dan revisi draf masih sama (respons lama diabaikan).
+/// - Aksi yang gagal disimpan sebagai [PendingAction] agar bisa dicoba lagi, termasuk setelah restart.
+class SessionController extends ChangeNotifier {
+  SessionController({required SessionRepository repository, required ComposeApi api, Uuid? uuid})
+      : _repo = repository,
+        _api = api, // ignore: prefer_initializing_formals
+        _uuid = uuid ?? const Uuid();
+
+  final SessionRepository _repo;
+  final ComposeApi _api;
+  final Uuid _uuid;
+
+  Session? _session;
+  Session? get session => _session;
+
+  bool _busy = false;
+  bool get busy => _busy;
+
+  ComposeIntent? _busyIntent;
+  ComposeIntent? get busyIntent => _busyIntent;
+
+  ApiException? _error;
+  ApiException? get error => _error;
+
+  String? _activeRequestId;
+  bool _disposed = false;
+
+  /// Turn aktif yang tampil di progres, termasuk pertanyaan yang sedang terlihat.
+  int get visibleQuestionCount {
+    final s = _session;
+    if (s == null) return 0;
+    return s.turns.length + (s.pendingQuestion != null ? 1 : 0);
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+
+  Future<Session> start({required String input, required Purpose purpose, required Depth depth}) async {
+    final now = DateTime.now();
+    final s = Session(
+      id: _uuid.v4(),
+      initialInput: input.trim(),
+      purpose: purpose,
+      depth: depth,
+      status: SessionStatus.draft,
+      revision: 0,
+      createdAt: now,
+      updatedAt: now,
+      pendingAction: const PendingAction(intent: ComposeIntent.next),
+    );
+    await _repo.save(s, allowCreate: true);
+    _session = s;
+    _error = null;
+    _notify();
+    await _run(const PendingAction(intent: ComposeIntent.next));
+    return _session ?? s;
+  }
+
+  Future<Session?> load(String id) async {
+    _session = await _repo.get(id);
+    _error = null;
+    _busy = false;
+    _activeRequestId = null;
+    _notify();
+    return _session;
+  }
+
+  void clear() {
+    _session = null;
+    _error = null;
+    _busy = false;
+    _activeRequestId = null;
+    _notify();
+  }
+
+  // ---------------------------------------------------------------- aksi klarifikasi
+
+  Future<void> setDraftAnswer(String text) async {
+    final s = _session;
+    if (s == null) return;
+    _session = s.copyWith(draftAnswer: text.isEmpty ? null : text);
+    await _repo.patch(s.id, {'draft_answer': text.isEmpty ? null : text});
+  }
+
+  Future<void> answer(String text) {
+    final t = text.trim();
+    if (t.isEmpty || _session?.pendingQuestion == null || _busy) return Future.value();
+    _session = _session!.copyWith(draftAnswer: t); // tetap ada bila request gagal
+    return _run(PendingAction(intent: ComposeIntent.next, activeAnswer: t, activeOutcome: TurnOutcome.answered));
+  }
+
+  Future<void> skip() {
+    if (_session?.pendingQuestion == null) return Future.value();
+    return _run(const PendingAction(intent: ComposeIntent.next, activeOutcome: TurnOutcome.skipped));
+  }
+
+  /// **Buat sekarang**: jawaban aktif yang terisi ikut dipakai; jika kosong dicatat sebagai dilewati.
+  Future<void> finalizeNow() {
+    final s = _session;
+    if (s == null) return Future.value();
+    if (s.pendingQuestion == null) return _run(const PendingAction(intent: ComposeIntent.finalize));
+    final draft = s.draftAnswer?.trim() ?? '';
+    return _run(PendingAction(
+      intent: ComposeIntent.finalize,
+      activeAnswer: draft.isEmpty ? null : draft,
+      activeOutcome: draft.isEmpty ? TurnOutcome.skipped : TurnOutcome.answered,
+    ));
+  }
+
+  /// Lanjutkan draf (setelah revisi atau dibuka dari riwayat) atau **Coba lagi** aksi tertunda.
+  Future<void> resume() {
+    final s = _session;
+    if (s == null) return Future.value();
+    return _run(s.pendingAction ?? const PendingAction(intent: ComposeIntent.next));
+  }
+
+  // ---------------------------------------------------------------- pengaturan & revisi
+
+  /// Ubah kedalaman tanpa memicu request. Berlaku pada aksi berikutnya (UC-02).
+  Future<bool> setDepth(Depth depth) async {
+    final s = _session;
+    if (s == null || _busy) return false;
+    _session = s.copyWith(depth: depth);
+    await _repo.patch(s.id, {'depth': depth.wire});
+    _notify();
+    return true;
+  }
+
+  /// Revisi jawaban lama: pertahankan turn sebelum titik revisi, buang turn setelahnya (UC-05).
+  Future<bool> reviseAnswer(int position, String newAnswer) async {
+    final s = _session;
+    final t = newAnswer.trim();
+    if (s == null || _busy || t.isEmpty) return false;
+    final idx = s.turns.indexWhere((x) => x.position == position);
+    if (idx < 0) return false;
+    final old = s.turns[idx];
+    final kept = [
+      ...s.turns.take(idx),
+      Turn(
+        position: old.position,
+        questionId: old.questionId,
+        field: old.field,
+        question: old.question,
+        options: old.options,
+        outcome: TurnOutcome.answered,
+        answer: t,
+      ),
+    ];
+    await _branch(s.copyWith(turns: kept));
+    return true;
+  }
+
+  /// Revisi input awal atau tujuan: semua turn turunan dibuang setelah konfirmasi di UI.
+  Future<bool> reviseInput({String? input, Purpose? purpose}) async {
+    final s = _session;
+    if (s == null || _busy) return false;
+    final text = (input ?? s.initialInput).trim();
+    if (text.isEmpty) return false;
+    await _branch(s.copyWith(
+      initialInput: text,
+      purpose: purpose ?? s.purpose,
+      purposeResolved: null,
+      turns: const [],
+    ));
+    return true;
+  }
+
+  Future<void> _branch(Session next) async {
+    _activeRequestId = null;
+    _error = null;
+    _session = next.copyWith(
+      revision: next.revision + 1,
+      status: SessionStatus.draft,
+      pendingQuestion: null,
+      draftAnswer: null,
+      generatedResult: null,
+      editedPrompt: null,
+      pendingAction: const PendingAction(intent: ComposeIntent.next),
+    );
+    await _repo.save(_session!);
+    _notify();
+  }
+
+  Future<void> updateEditedPrompt(String text) async {
+    final s = _session;
+    if (s == null || s.generatedResult == null) return;
+    final value = text == s.generatedResult!.prompt ? null : text;
+    _session = s.copyWith(editedPrompt: value);
+    await _repo.patch(s.id, {'edited_prompt': value});
+    _notify();
+  }
+
+  void dismissError() {
+    _error = null;
+    _notify();
+  }
+
+  // ---------------------------------------------------------------- inti request
+
+  Future<void> _run(PendingAction action) async {
+    final s = _session;
+    if (s == null || _busy) return;
+    // Kunci segera (sebelum await apa pun) agar ketukan ganda tidak lolos.
+    final requestId = _uuid.v4();
+    final revision = s.revision;
+    _activeRequestId = requestId;
+    _busy = true;
+    _busyIntent = action.intent;
+    _error = null;
+
+    final turns = [...s.turns];
+    final q = s.pendingQuestion;
+    if (q != null && action.activeOutcome != null) {
+      final pos = turns.isEmpty ? 1 : turns.last.position + 1;
+      turns.add(Turn(
+        position: pos,
+        questionId: q.id,
+        field: q.field,
+        question: q.text,
+        options: q.options,
+        outcome: action.activeOutcome!,
+        answer: action.activeOutcome == TurnOutcome.answered ? action.activeAnswer : null,
+      ));
+    }
+
+    _notify();
+
+    try {
+      // Simpan snapshot aksi agar dapat diteruskan setelah gagal atau restart.
+      _session = s.copyWith(pendingAction: action);
+      if (!await _repo.save(_session!)) {
+        _session = null; // sesi sudah dihapus
+        return;
+      }
+
+      final res = await _api.compose(ComposeRequest(
+        requestId: requestId,
+        intent: action.intent,
+        purpose: s.purpose,
+        depth: _session!.depth,
+        initialInput: s.initialInput,
+        turns: turns,
+      ));
+      if (!_isCurrent(requestId, revision, s.id)) return;
+      final cur = _session!;
+      final Session next;
+      if (res.result != null) {
+        next = cur.copyWith(
+          turns: turns,
+          purposeResolved: res.purposeResolved,
+          status: SessionStatus.completed,
+          pendingQuestion: null,
+          draftAnswer: null,
+          pendingAction: null,
+          generatedResult: res.result,
+          editedPrompt: null,
+        );
+      } else {
+        next = cur.copyWith(
+          turns: turns,
+          purposeResolved: res.purposeResolved,
+          status: SessionStatus.clarifying,
+          pendingQuestion: res.question,
+          draftAnswer: null,
+          pendingAction: null,
+        );
+      }
+      final saved = await _repo.save(next);
+      if (!_isCurrent(requestId, revision, s.id)) return;
+      _session = saved ? next : null;
+    } on ApiException catch (e) {
+      if (!_isCurrent(requestId, revision, s.id)) return;
+      _error = e;
+    } catch (_) {
+      if (!_isCurrent(requestId, revision, s.id)) return;
+      _error = const ApiException(ApiFailureKind.model, 'UNKNOWN', 'Terjadi kesalahan tak terduga.');
+    } finally {
+      if (_activeRequestId == requestId) {
+        _activeRequestId = null;
+        _busy = false;
+        _busyIntent = null;
+        _notify();
+      }
+    }
+  }
+
+  bool _isCurrent(String requestId, int revision, String sessionId) {
+    final cur = _session;
+    return !_disposed &&
+        _activeRequestId == requestId &&
+        cur != null &&
+        cur.id == sessionId &&
+        cur.revision == revision;
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

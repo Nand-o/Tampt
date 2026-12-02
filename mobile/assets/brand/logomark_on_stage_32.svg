@@ -1,0 +1,10 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Brand/LogoMark">
+<path d="M10 0.5H22C27.2467 0.5 31.5 4.7533 31.5 10V22C31.5 27.2467 27.2467 31.5 22 31.5H3C1.61929 31.5 0.5 30.3807 0.5 29V10C0.5 4.7533 4.7533 0.5 10 0.5Z" fill="#1A4B38"/>
+<path d="M10 0.5H22C27.2467 0.5 31.5 4.7533 31.5 10V22C31.5 27.2467 27.2467 31.5 22 31.5H3C1.61929 31.5 0.5 30.3807 0.5 29V10C0.5 4.7533 4.7533 0.5 10 0.5Z" stroke="#F4F5EF"/>
+<circle id="IdeaDot" cx="8.35" cy="11.85" r="2.05" fill="#F4F5EF"/>
+<rect id="PromptLine1" x="12.8" y="9.8" width="12.8" height="4.1" rx="2.05" fill="#F4F5EF"/>
+<rect id="PromptLine2" x="6.3" y="18.3" width="13" height="4.1" rx="2.05" fill="#F4F5EF"/>
+<circle id="MintCaret" cx="23.8" cy="20.3" r="2.3" fill="#8EE6BA"/>
+</g>
+</svg>

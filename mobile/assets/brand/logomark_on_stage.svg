@@ -1,0 +1,11 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Brand/LogoMark">
+<path d="M19 0.75H45C55.0792 0.75 63.25 8.9208 63.25 19V45C63.25 55.0792 55.0792 63.25 45 63.25H6C3.10051 63.25 0.75 60.8995 0.75 58V19C0.75 8.9208 8.9208 0.75 19 0.75Z" fill="#1A4B38"/>
+<path d="M19 0.75H45C55.0792 0.75 63.25 8.9208 63.25 19V45C63.25 55.0792 55.0792 63.25 45 63.25H6C3.10051 63.25 0.75 60.8995 0.75 58V19C0.75 8.9208 8.9208 0.75 19 0.75Z" stroke="#F4F5EF" stroke-width="1.5"/>
+<circle id="CaretHalo" cx="48" cy="41" r="8" fill="#8EE6BA" fill-opacity="0.18"/>
+<circle id="IdeaDot" cx="16.6" cy="23.6" r="4.1" fill="#F4F5EF"/>
+<rect id="PromptLine1" x="25.5" y="19.5" width="25.5" height="8.2" rx="4.1" fill="#F4F5EF"/>
+<rect id="PromptLine2" x="12.5" y="36.5" width="26" height="8.2" rx="4.1" fill="#F4F5EF"/>
+<circle id="MintCaret" cx="47.6" cy="40.6" r="4.6" fill="#8EE6BA"/>
+</g>
+</svg>
