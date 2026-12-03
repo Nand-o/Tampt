@@ -48,6 +48,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_syncDraft);
     _text.addListener(() {
       _settings.setHomeDraft(_text.text);
       if (_error != null && _text.text.trim().isNotEmpty && _text.text.length <= AppConfig.maxInputChars) {
@@ -58,8 +59,15 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  void _syncDraft() {
+    if (_text.text == _settings.homeDraft) return;
+    _error = null;
+    _text.text = _settings.homeDraft;
+  }
+
   @override
   void dispose() {
+    _settings.removeListener(_syncDraft);
     _text.dispose();
     _focus.dispose();
     super.dispose();

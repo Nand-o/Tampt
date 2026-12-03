@@ -12,6 +12,12 @@ class AppServices {
   final SessionStore sessions;
   final ComposeApi api;
 
+  Future<void> deleteLocalData() async {
+    await sessions.deleteAll();
+    // Pilihan Beranda, tema, dan persetujuan adalah preferensi. ID instalasi dipakai untuk kuota.
+    await settings.clearHomeDraft();
+  }
+
   static Future<AppServices> create() async {
     final settings = await SettingsStore.load();
     final db = await TamptDatabase.open();

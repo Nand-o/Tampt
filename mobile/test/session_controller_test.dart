@@ -166,17 +166,29 @@ void main() {
     expect(c.session!.initialInput, 'Bantu aku menulis email');
   });
 
-  test('respons untuk sesi yang sudah dihapus tidak menghidupkannya lagi', () async {
-    await startBalanced();
-    final gate = Completer<ComposeResponse>();
-    api.responder = (r) => gate.future;
-    final pending = c.answer('A');
-    await repo.delete(c.session!.id);
-    gate.complete(result(api.requests.last));
-    await pending;
-    expect(await repo.list(), isEmpty);
-    expect(c.session, isNull);
-  });
+  for (final deleteAll in [false, true]) {
+    test('respons terlambat tidak menghidupkan sesi setelah ${deleteAll ? 'hapus semua' : 'hapus satu'}', () async {
+      await startBalanced();
+      final id = c.session!.id;
+      final sent = Completer<ComposeRequest>();
+      final response = Completer<ComposeResponse>();
+      api.responder = (request) {
+        sent.complete(request);
+        return response.future;
+      };
+      final pending = c.answer('A');
+      final request = await sent.future;
+      if (deleteAll) {
+        await repo.deleteAll();
+      } else {
+        await repo.delete(id);
+      }
+      response.complete(result(request));
+      await pending;
+      expect(await repo.list(), isEmpty);
+      expect(c.session, isNull);
+    });
+  }
 
   test('edit hasil disimpan dan status isian mengikuti teks editor', () async {
     api.responder = (r) => result(r,
@@ -191,9 +203,4 @@ void main() {
     expect(reloaded!.currentPrompt, 'Ringkas:\nIni teksnya');
   });
 
-  test('hapus semua mengosongkan riwayat', () async {
-    await startBalanced();
-    await repo.deleteAll();
-    expect(await repo.list(), isEmpty);
-  });
 }
