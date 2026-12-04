@@ -32,6 +32,8 @@ Dari emulator Android, backend lokal dapat diakses di `http://10.0.2.2:8000`. Da
 
 Header wajib: `X-Install-Id` (ID instalasi acak, 8–64 karakter). Bila `TAMPT_APP_KEY` diisi, aplikasi juga harus mengirim `X-Tampt-Key`.
 
+`POST /v1/reports` mewajibkan UUID `clientReportId`. Klien membuat satu UUID per laporan dan mempertahankannya saat kirim ulang. Server mengembalikan `reportId` pertama dengan HTTP 200 saat UUID yang sama diterima lagi. Penyimpanan JSONL memakai satu proses backend lokal dan membaca kembali ID tersimpan setelah proses dimulai ulang. [Contoh payload laporan](../contracts/reports.json)
+
 ## Aturan yang diterapkan server
 
 - Batas pertanyaan: `quick` 1, `balanced` 3, `deep` 5. Riwayat hingga 5 turn tetap diterima walau kedalaman diturunkan.
@@ -41,17 +43,9 @@ Header wajib: `X-Install-Id` (ID instalasi acak, 8–64 karakter). Bila `TAMPT_A
 - Kuota per hari UTC dicadangkan sebelum memanggil model, sehingga panggilan yang gagal ikut terhitung.
 - Log hanya mencatat request ID, kode hasil, model, versi instruksi, latensi, dan token. Isi prompt tidak dicatat.
 
-## Kode kesalahan
+## Kontrak HTTP
 
-| HTTP | Kode |
-| --- | --- |
-| 413 | `PAYLOAD_TOO_LARGE` |
-| 422 | `INVALID_INPUT`, `CONTENT_BLOCKED` |
-| 403 | `APP_CHECK_REQUIRED` |
-| 429 | `RATE_LIMITED` + `Retry-After` |
-| 502 | `MODEL_INVALID_OUTPUT` |
-| 503 | `MODEL_UNAVAILABLE`, `GENERATION_DISABLED` |
-| 504 | `MODEL_TIMEOUT` |
+Contoh request dan respons yang diuji oleh backend dan Flutter ada di [fixture compose](../contracts/compose.json) dan [fixture laporan](../contracts/reports.json). Pemetaan HTTP ke kategori Flutter, judul layar, dan timeout tercatat di [kontrak kesalahan](../contracts/errors.md).
 
 ## Skenario uji fake provider
 

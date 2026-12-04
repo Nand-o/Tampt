@@ -29,12 +29,19 @@ class ScriptedApi implements ComposeApi {
 
   @override
   Future<String> report({
+    required String clientReportId,
     required String outputRef,
     required String outputKind,
     required ReportReason reason,
     String? excerpt,
   }) async {
-    reports.add({'outputRef': outputRef, 'kind': outputKind, 'reason': reason, 'excerpt': excerpt});
+    reports.add({
+      'clientReportId': clientReportId,
+      'outputRef': outputRef,
+      'kind': outputKind,
+      'reason': reason,
+      'excerpt': excerpt,
+    });
     return 'rep-test';
   }
 }
