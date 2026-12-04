@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from . import errors
 from .config import Settings
@@ -106,7 +107,7 @@ def create_app(
         usage: dict[str, int] = {}
         try:
             try:
-                draft = provider.compose(req, allow_question)
+                draft = await run_in_threadpool(provider.compose, req, allow_question)
             except ProviderBlocked:
                 raise errors.content_blocked() from None
             except ProviderTimeout:

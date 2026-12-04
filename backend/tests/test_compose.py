@@ -1,9 +1,14 @@
+import asyncio
 import json
+import time
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 
+from app.config import Settings
+from app.main import create_app
 from app.providers.base import Draft
-from conftest import INSTALL, answered, body, skipped
+from conftest import INSTALL, SlowFakeProvider, answered, body, skipped
 
 
 def post(client, payload, headers=INSTALL):
@@ -12,6 +17,36 @@ def post(client, payload, headers=INSTALL):
 
 def test_healthz(client):
     assert client.get("/healthz").json() == {"status": "ok"}
+
+
+def test_healthz_responds_during_slow_compose():
+    async def run():
+        loop = asyncio.get_running_loop()
+        started = loop.create_future()
+
+        def on_start(started_at: float) -> None:
+            loop.call_soon_threadsafe(started.set_result, started_at)
+
+        app = create_app(Settings(), provider=SlowFakeProvider(on_start))
+        payload = body(intent="finalize")
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://tampt.test") as client:
+            async def healthz_after_provider_starts():
+                # Ukur dari awal panggilan provider, termasuk waktu event loop tertahan.
+                started_at = await asyncio.wait_for(started, timeout=5)
+                response = await client.get("/healthz")
+                return response, (time.perf_counter() - started_at) * 1000
+
+            compose, (health, elapsed_ms) = await asyncio.gather(
+                post(client, payload), healthz_after_provider_starts()
+            )
+
+        assert compose.status_code == 200
+        assert compose.json()["requestId"] == payload["requestId"]
+        assert health.status_code == 200
+        assert health.json() == {"status": "ok"}
+        assert elapsed_ms < 200, f"/healthz butuh {elapsed_ms:.1f} ms saat provider berjalan"
+
+    asyncio.run(run())
 
 
 # ---------- Validasi input ----------

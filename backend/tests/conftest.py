@@ -1,14 +1,28 @@
+import time
 import uuid
+from collections.abc import Callable
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.providers.base import Draft
 from app.providers.fake import FakeProvider
 from app.quota import QuotaStore
+from app.schemas import ComposeRequest
 
 INSTALL = {"X-Install-Id": "install-test-0001"}
+
+
+class SlowFakeProvider(FakeProvider):
+    def __init__(self, on_start: Callable[[float], None]):
+        self._on_start = on_start
+
+    def compose(self, req: ComposeRequest, allow_question: bool) -> Draft:
+        self._on_start(time.perf_counter())
+        time.sleep(2)
+        return super().compose(req, allow_question)
 
 
 def body(text="Bantu aku belajar basis data", *, intent="next", purpose="auto", depth="balanced", turns=None):
