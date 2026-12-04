@@ -52,16 +52,16 @@ ComposeResponse question(ComposeRequest req, {String field = 'output_format', Li
       ),
     );
 
-ComposeResponse result(ComposeRequest req, {String prompt = 'Prompt jadi', List<Unresolved> unresolved = const []}) =>
+ComposeResponse result(ComposeRequest req, {String prompt = 'Prompt jadi', List<Unresolved> unresolved = const [], String? requestId}) =>
     ComposeResponse(
-      requestId: req.requestId,
+      requestId: requestId ?? req.requestId,
       purposeResolved: ResolvedPurpose.learning,
       result: ComposeResult(
         prompt: prompt,
         readiness: unresolved.isEmpty ? Readiness.ready : Readiness.needsInput,
         unresolved: unresolved,
         refinements: const ['Format ditetapkan'],
-        outputRef: req.requestId,
+        outputRef: requestId ?? req.requestId,
       ),
     );
 

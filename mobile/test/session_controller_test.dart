@@ -172,14 +172,52 @@ void main() {
 
   test('aksi ganda saat loading hanya mengirim satu request', () async {
     await startBalanced();
+    final sent = Completer<ComposeRequest>();
     final gate = Completer<ComposeResponse>();
-    api.responder = (r) => gate.future;
+    api.responder = (request) {
+      sent.complete(request);
+      return gate.future;
+    };
     final f1 = c.answer('A');
     final f2 = c.answer('B');
     final f3 = c.skip();
-    gate.complete(question(api.requests.last));
+    gate.complete(question(await sent.future));
     await Future.wait([f1, f2, f3]);
     expect(api.requests.length, 2);
+    expect(c.session!.turns.single.answer, 'A');
+  });
+
+  test('respons dengan requestId salah ditolak dan snapshot jawaban bisa dicoba lagi', () async {
+    await startBalanced();
+    final sessionId = c.session!.id;
+    api.responder = (request) => result(request, requestId: 'request-lain');
+
+    await c.answer('Latihan soal');
+    final failed = api.requests.last;
+    expect(c.error?.code, 'BAD_RESPONSE');
+    expect(c.session!.pendingQuestion!.id, 'q1');
+    expect(c.session!.draftAnswer, 'Latihan soal');
+    expect(c.session!.turns, isEmpty);
+    final stored = (await repo.get(sessionId))!;
+    expect(stored.pendingAction!.activeAnswer, 'Latihan soal');
+    expect(stored.generatedResult, isNull);
+    expect(stored.turns, isEmpty);
+
+    api.responder = result;
+    await c.resume();
+    expect(api.requests.last.requestId, isNot(failed.requestId));
+    expect(c.session!.turns.single.answer, 'Latihan soal');
+    expect(c.session!.generatedResult, isNotNull);
+  });
+
+  test('respons pertanyaan saat finalisasi ditolak', () async {
+    await startBalanced();
+    api.responder = question;
+    await c.finalizeNow();
+    expect(c.error?.code, 'BAD_RESPONSE');
+    expect(c.session!.pendingQuestion!.id, 'q1');
+    expect(c.session!.pendingAction!.intent, ComposeIntent.finalize);
+    expect(c.session!.turns, isEmpty);
   });
 
   test('gagal menyimpan aksi memberi error lokal dan retry mencatat jawaban sekali', () async {
@@ -243,12 +281,16 @@ void main() {
     await c.answer('pemula');
     expect(c.session!.turns.length, 2);
 
+    final sent = Completer<ComposeRequest>();
     final gate = Completer<ComposeResponse>();
-    api.responder = (r) => gate.future;
+    api.responder = (request) {
+      sent.complete(request);
+      return gate.future;
+    };
     final pending = c.answer('jawaban 3');
     // Revisi tidak diizinkan saat request berjalan.
     expect(await c.reviseAnswer(1, 'latihan'), isFalse);
-    gate.complete(question(api.requests.last));
+    gate.complete(question(await sent.future));
     await pending;
 
     expect(await c.reviseAnswer(1, 'latihan'), isTrue);
@@ -267,16 +309,26 @@ void main() {
 
   test('respons yang datang setelah revisi tidak mengisi cabang baru', () async {
     await startBalanced();
+    final sent = Completer<ComposeRequest>();
     final gate = Completer<ComposeResponse>();
-    api.responder = (r) => gate.future;
+    api.responder = (request) {
+      sent.complete(request);
+      return gate.future;
+    };
     final pending = c.answer('A');
-    // Simulasikan sesi dibuka ulang (misal dari riwayat) dengan revisi baru.
+    final oldRequest = await sent.future;
     final s = c.session!;
-    await repo.save(s.copyWith(revision: s.revision + 5));
+    await repo.save(s.copyWith(revision: s.revision + 5, pendingAction: null));
     await c.load(s.id);
-    gate.complete(result(api.requests.last));
+    api.responder = untilLimit;
+    await c.answer('Jawaban di revisi baru');
+    gate.complete(result(oldRequest));
     await pending;
-    expect(c.session!.status, isNot(SessionStatus.completed));
+    expect(c.session!.revision, s.revision + 5);
+    expect(c.session!.status, SessionStatus.clarifying);
+    expect(c.session!.turns.single.answer, 'Jawaban di revisi baru');
+    expect((await repo.get(s.id))!.turns.single.answer, 'Jawaban di revisi baru');
+    expect(c.error, isNull);
   });
 
   test('revisi input awal menghapus seluruh turn', () async {
@@ -323,6 +375,16 @@ void main() {
     expect(c.session!.needsInput, isFalse);
     final reloaded = await repo.get(c.session!.id);
     expect(reloaded!.currentPrompt, 'Ringkas:\nIni teksnya');
+
+    const edited = '[[TOPIK_BARU]] + [[TEKS_SUMBER]] + [[TOPIK_BARU]]';
+    await c.updateEditedPrompt(edited);
+    expect(c.session!.needsInput, isTrue);
+    final visible = c.session!.generatedResult!.visibleUnresolved(edited);
+    expect(visible.map((u) => u.placeholder), ['[[TOPIK_BARU]]', '[[TEKS_SUMBER]]']);
+    expect(visible.last.label, 'Teks');
+
+    await c.updateEditedPrompt('  \n');
+    expect((await repo.get(c.session!.id))!.needsInput, isTrue);
   });
 
 }
