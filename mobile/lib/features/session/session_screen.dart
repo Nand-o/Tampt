@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../app_services.dart';
 import '../../core/config.dart';
+import '../../core/text_limits.dart';
 import '../../core/theme/tampt_colors.dart';
 import '../../core/theme/tampt_type.dart';
 import '../../core/widgets/controls.dart';
@@ -210,8 +211,8 @@ class _SessionBody extends StatelessWidget {
           : null,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
         final tc = ctx.tc;
-        final len = text.text.length;
-        final invalid = text.text.trim().isEmpty || len > AppConfig.maxInputChars;
+        final len = countChars(text.text.trim());
+        final invalid = len == 0 || len > AppConfig.maxInputChars;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Container(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),

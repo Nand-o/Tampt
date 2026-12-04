@@ -162,19 +162,23 @@ class ErrorView extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.tc;
     final (label, message) = switch (error.kind) {
-      ApiFailureKind.offline => ('Gangguan koneksi', 'Tidak bisa terhubung ke server. Periksa internetmu, lalu coba lagi.'),
-      ApiFailureKind.timeout => ('Terlalu lama', 'Server butuh waktu lebih lama dari biasanya. Coba lagi sebentar lagi.'),
+      ApiFailureKind.offline => ('Gangguan koneksi', 'Koneksi terputus. Idemu tetap tersimpan di HP ini.'),
+      ApiFailureKind.timeout => ('Terlalu lama', 'Penyusunan terlalu lama. Idemu tetap tersimpan.'),
       ApiFailureKind.quota => (
           'Batas kuota',
           error.retryAfter != null
-              ? 'Batas pemakaian hari ini tercapai. Coba lagi dalam ${_duration(error.retryAfter!)}.'
-              : 'Batas pemakaian hari ini tercapai. Coba lagi nanti.'
+              ? 'Batas penyusunan tercapai. Coba lagi dalam ${_duration(error.retryAfter!)}.'
+              : 'Batas penyusunan tercapai. Coba lagi nanti.'
         ),
-      ApiFailureKind.blocked => ('Permintaan ditolak', 'Permintaan ini tidak dapat diproses. Sunting idemu, lalu coba lagi.'),
-      ApiFailureKind.access => ('Akses belum terverifikasi', 'Aplikasi belum bisa diverifikasi oleh server. Coba lagi.'),
-      ApiFailureKind.invalid => ('Permintaan tidak valid', error.message),
+      ApiFailureKind.blocked => ('Permintaan ditolak', 'Permintaan ini belum bisa diproses. Ubah idemu, lalu coba lagi.'),
+      ApiFailureKind.access => ('Akses belum terverifikasi', 'Tampt belum bisa memverifikasi aplikasi ini.'),
+      ApiFailureKind.invalid => (
+          error.code == 'PAYLOAD_TOO_LARGE' ? 'Permintaan terlalu besar' : 'Permintaan tidak valid',
+          error.message,
+        ),
       ApiFailureKind.disabled => ('Sedang dihentikan', 'Penyusunan sedang dihentikan sementara. Coba lagi nanti.'),
-      ApiFailureKind.model => ('Hasil belum lengkap', 'Model memberi jawaban yang tidak lengkap. Coba lagi.'),
+      ApiFailureKind.model when error.code == 'BAD_RESPONSE' => ('Gangguan respons', error.message),
+      ApiFailureKind.model => ('Hasil belum lengkap', 'Layanan sedang bermasalah. Idemu tetap tersimpan.'),
     };
     final editFirst = error.kind == ApiFailureKind.blocked || error.kind == ApiFailureKind.invalid;
     return _StageLayout(
@@ -192,13 +196,13 @@ class ErrorView extends StatelessWidget {
       ]),
       actions: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (editFirst)
-          PrimaryButton(label: 'Sunting permintaan', onPressed: onEditInput)
+          PrimaryButton(label: 'Ubah permintaan', onPressed: onEditInput)
         else
           PrimaryButton(label: 'Coba lagi', icon: Symbols.refresh_rounded, onPressed: onRetry),
         const SizedBox(height: 4),
         Center(
           child: SubtleTextButton(
-            label: editFirst ? 'Coba lagi' : 'Sunting permintaan',
+            label: editFirst ? 'Coba lagi' : 'Ubah permintaan',
             onPressed: editFirst ? onRetry : onEditInput,
           ),
         ),

@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../app_services.dart';
 import '../../core/config.dart';
+import '../../core/text_limits.dart';
 import '../../core/theme/tampt_colors.dart';
 import '../../core/theme/tampt_type.dart';
 import '../../core/widgets/brand.dart';
@@ -51,7 +52,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _settings.addListener(_syncDraft);
     _text.addListener(() {
       _settings.setHomeDraft(_text.text);
-      if (_error != null && _text.text.trim().isNotEmpty && _text.text.length <= AppConfig.maxInputChars) {
+      final input = _text.text.trim();
+      if (_error != null && input.isNotEmpty && countChars(input) <= AppConfig.maxInputChars) {
         setState(() => _error = null);
       } else {
         setState(() {});
@@ -98,7 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _focus.requestFocus();
       return;
     }
-    if (draft.length > AppConfig.maxInputChars) {
+    if (countChars(input) > AppConfig.maxInputChars) {
       setState(() => _error = 'Maksimal ${formatCount(AppConfig.maxInputChars)} karakter. Ringkas teksnya dulu.');
       return;
     }
@@ -301,7 +303,7 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.tc;
-    final len = controller.text.length;
+    final len = countChars(controller.text.trim());
     final over = len > AppConfig.maxInputChars;
     final near = !over && len >= AppConfig.maxInputChars - 50;
     final hasError = error != null;
@@ -337,20 +339,26 @@ class _Composer extends StatelessWidget {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  _SettingPill(
-                    icon: Symbols.grain_rounded,
-                    label: purpose.label,
-                    semantics: 'Tujuan: ${purpose.label}. Ubah tujuan',
-                    onTap: onPurpose,
+                  Expanded(
+                    child: Wrap(
+                      spacing: 5,
+                      children: [
+                        _SettingPill(
+                          icon: Symbols.grain_rounded,
+                          label: purpose.label,
+                          semantics: 'Tujuan: ${purpose.label}. Ubah tujuan',
+                          onTap: onPurpose,
+                        ),
+                        _SettingPill(
+                          icon: Symbols.more_horiz_rounded,
+                          label: depth.label,
+                          semantics: 'Kedalaman: ${depth.label}. Ubah kedalaman',
+                          onTap: onDepth,
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 5),
-                  _SettingPill(
-                    icon: Symbols.more_horiz_rounded,
-                    label: depth.label,
-                    semantics: 'Kedalaman: ${depth.label}. Ubah kedalaman',
-                    onTap: onDepth,
-                  ),
-                  const Spacer(),
+                  const SizedBox(width: 4),
                   Text(
                     '${formatCount(len)}/${formatCount(AppConfig.maxInputChars)}',
                     semanticsLabel: '$len dari ${AppConfig.maxInputChars} karakter',
@@ -401,6 +409,7 @@ class _SettingPill extends StatelessWidget {
           child: SizedBox(
             height: 48,
             child: Center(
+              widthFactor: 1,
               child: Container(
                 height: 36,
                 padding: const EdgeInsets.only(left: 9, right: 6),
@@ -408,7 +417,7 @@ class _SettingPill extends StatelessWidget {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(icon, size: 15, color: c.accentStrong),
                   const SizedBox(width: 3),
-                  Text(label, style: TamptType.support.copyWith(color: c.textPrimary)),
+                  Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TamptType.support.copyWith(color: c.textPrimary))),
                   Icon(Symbols.keyboard_arrow_down_rounded, size: 16, color: c.textSecondary),
                 ]),
               ),
