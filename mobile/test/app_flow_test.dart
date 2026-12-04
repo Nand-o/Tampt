@@ -70,6 +70,18 @@ Future<void> _seedHistory(SessionStore sessions) async {
   );
 }
 
+Future<TextEditingController> _openResultEditor(WidgetTester t, AppServices services) async {
+  setPhoneSize(t);
+  await t.pumpWidget(testApp(services));
+  await settle(t);
+  await t.enterText(find.byType(TextField), 'Latihan graf');
+  await t.tap(find.text('Lanjut'));
+  await settle(t);
+  await t.tap(find.text('Edit'));
+  await t.pump();
+  return t.widget<TextField>(find.byType(TextField)).controller!;
+}
+
 void main() {
   setUpAll(loadAppFonts);
 
@@ -225,6 +237,142 @@ void main() {
     await settle(t);
     expect(clipboard, 'Tujuan\nSiapkan latihan INNER JOIN.');
     expect(find.text('Prompt disalin'), findsOneWidget);
+  });
+
+  testWidgets('ekspor mengirim teks persis dan label salin menunggu clipboard', (t) async {
+    final services = await testServices(ScriptedApi(result), prefs: {'notice_version': 1});
+    final editor = await _openResultEditor(t, services);
+    const edited = '  Baris 😀\r\n[[TEKS_SUMBER]]\r\nAkhir  ';
+    editor.text = edited;
+    await t.pump();
+
+    final clipboard = Completer<void>();
+    Object? copied;
+    Object? shared;
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = call.arguments;
+        await clipboard.future;
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/share'), (call) async {
+      expect(call.method, 'share');
+      shared = call.arguments;
+      return '';
+    });
+
+    await t.tap(find.text('Salin prompt'));
+    await t.pump();
+    expect(copied, {'text': edited});
+    expect(find.text('Prompt disalin'), findsNothing);
+    clipboard.complete();
+    await t.pump();
+    expect(find.text('Prompt disalin'), findsOneWidget);
+
+    await t.tap(find.byTooltip('Bagikan'));
+    await t.pump();
+    expect(shared, {'text': edited});
+    expect(editor.text, edited);
+    expect(find.textContaining('1 bagian masih kosong'), findsOneWidget);
+    expect(find.textContaining('Diedit'), findsOneWidget);
+
+    editor.text += '!';
+    await t.pump();
+    expect(find.text('Salin prompt'), findsOneWidget);
+  });
+
+  testWidgets('clipboard gagal tanpa menampilkan konfirmasi salin', (t) async {
+    final services = await testServices(ScriptedApi(result), prefs: {'notice_version': 1});
+    await _openResultEditor(t, services);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') throw PlatformException(code: 'uji');
+      return null;
+    });
+
+    await t.tap(find.text('Salin prompt'));
+    await t.pump();
+    expect(find.text('Prompt disalin'), findsNothing);
+    expect(find.text('Gagal menyalin. Coba lagi atau gunakan Bagikan.'), findsOneWidget);
+  });
+
+  testWidgets('teks kosong menonaktifkan ekspor dan hasil asli bisa dipulihkan', (t) async {
+    final services = await testServices(ScriptedApi(result), prefs: {'notice_version': 1});
+    final editor = await _openResultEditor(t, services);
+    final original = editor.text;
+    editor.text = ' \r\n\t';
+    await t.pump();
+
+    final copy = find.widgetWithText(PrimaryButton, 'Salin prompt');
+    final share = find.ancestor(of: find.byTooltip('Bagikan'), matching: find.byType(SunkenIconButton));
+    expect(t.widget<PrimaryButton>(copy).onPressed, isNull);
+    expect(t.widget<SunkenIconButton>(share).onPressed, isNull);
+    expect(find.text('Siap digunakan'), findsNothing);
+    expect(find.text('Prompt masih kosong. Tulis atau pulihkan teks dulu.'), findsOneWidget);
+    await t.tap(find.text('Pulihkan hasil asli'));
+    await t.pump();
+    expect(editor.text, original);
+    expect(t.widget<PrimaryButton>(copy).onPressed, isNotNull);
+    expect(find.textContaining('Diedit'), findsNothing);
+  });
+
+  testWidgets('autosave menyimpan ketikan saat aplikasi masuk latar', (t) async {
+    final services = await testServices(ScriptedApi(result), prefs: {'notice_version': 1});
+    final editor = await _openResultEditor(t, services);
+    const edited = '  Perubahan sebelum jeda 😀\r\n';
+    editor.text = edited;
+    await t.pump(const Duration(milliseconds: 250));
+    expect((await services.sessions.list()).single.currentPrompt, isNot(edited));
+
+    final messenger = t.binding.defaultBinaryMessenger;
+    Future<void> sendLifecycle(String state) => messenger.handlePlatformMessage(
+          SystemChannels.lifecycle.name,
+          const StringCodec().encodeMessage('AppLifecycleState.$state'),
+          null,
+        );
+    await sendLifecycle('paused');
+    try {
+      await t.pump();
+      expect((await services.sessions.list()).single.currentPrompt, edited);
+    } finally {
+      await sendLifecycle('resumed');
+    }
+
+    editor.text = 'Ketikan pertama';
+    await t.pump(const Duration(milliseconds: 250));
+    editor.text = 'Ketikan terakhir';
+    await t.pump(const Duration(milliseconds: 499));
+    expect((await services.sessions.list()).single.currentPrompt, edited);
+    await t.pump(const Duration(milliseconds: 1));
+    expect((await services.sessions.list()).single.currentPrompt, 'Ketikan terakhir');
+  });
+
+  testWidgets('kembali segera menyimpan ketikan yang kemudian terlihat di Riwayat', (t) async {
+    final services = await testServices(ScriptedApi(result), prefs: {'notice_version': 1});
+    final editor = await _openResultEditor(t, services);
+    const edited = '  Ketikan terakhir 😀\r\n';
+    editor.text = edited;
+    await t.tap(find.byTooltip('Kembali'));
+    await t.pump();
+    expect((await services.sessions.list()).single.currentPrompt, edited);
+
+    await settle(t);
+    await t.tap(find.text('Riwayat'));
+    await settle(t);
+    await t.tap(find.textContaining('Latihan graf'));
+    await settle(t);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, edited);
+  });
+
+  testWidgets('tombol kembali Android menyimpan perubahan tanpa menunggu debounce', (t) async {
+    final services = await testServices(ScriptedApi(result), prefs: {'notice_version': 1});
+    final editor = await _openResultEditor(t, services);
+    const edited = '  Draf sebelum kembali dari Android\r\n';
+    editor.text = edited;
+    await t.binding.handlePopRoute();
+    await t.pump();
+    expect((await services.sessions.list()).single.currentPrompt, edited);
   });
 
   testWidgets('dua ketukan cepat pada Lanjut hanya mengirim satu jawaban', (t) async {
