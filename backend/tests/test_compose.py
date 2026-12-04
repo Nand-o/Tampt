@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app.providers.base import Draft
@@ -25,6 +27,7 @@ def test_healthz(client):
         lambda b: b.update(turns=[answered(i, f"f{i}") for i in range(1, 7)]),
         lambda b: b.update(turns=[answered(1, "a"), answered(1, "b")]),
         lambda b: b.update(turns=[{**answered(1, "a"), "answer": ""}]),
+        lambda b: b.update(turns=[answered(1, "a", " \t\n ")]),
         lambda b: b.update(turns=[{**skipped(1, "a"), "answer": "isi"}]),
         lambda b: b.update(turns=[answered(1, "a", "x" * 601)]),
         lambda b: b.update(extra="no"),
@@ -42,6 +45,36 @@ def test_payload_too_large(client):
     b = body()
     b["turns"] = []
     raw = '{"pad":"' + "x" * 40000 + '"}'
+    r = client.post("/v1/compose", content=raw, headers={**INSTALL, "Content-Type": "application/json"})
+    assert r.status_code == 413
+    assert r.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+
+
+@pytest.mark.parametrize("length,status", [(3000, 200), (3001, 422)])
+def test_input_counts_unicode_code_points(client, length, status):
+    text = "x" * (length - 4) + "😀👩‍💻"
+    r = post(client, body(text, intent="finalize"))
+    assert r.status_code == status
+    if status == 422:
+        assert r.json()["error"]["code"] == "INVALID_INPUT"
+
+
+@pytest.mark.parametrize("intent", ["next", "finalize"])
+@pytest.mark.parametrize("prefix", ["", "😀" * 80 + " — "], ids=["catatan", "opsi-dan-catatan"])
+@pytest.mark.parametrize("length,status", [(600, 200), (601, 422)])
+def test_sent_answer_counts_unicode_code_points(client, intent, prefix, length, status):
+    answer = prefix + "x" * (length - len(prefix) - 4) + "😀👩‍💻"
+    r = post(client, body(intent=intent, turns=[answered(1, "output_format", answer)]))
+    assert r.status_code == status
+    if status == 422:
+        assert r.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_payload_byte_limit_is_independent_of_character_limits(client):
+    turns = [{**answered(i, f"f{i}", "😀" * 600), "question": "😀" * 500} for i in range(1, 6)]
+    payload = body("😀" * 3000, depth="deep", intent="finalize", turns=turns)
+    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    assert len(raw) > 32 * 1024
     r = client.post("/v1/compose", content=raw, headers={**INSTALL, "Content-Type": "application/json"})
     assert r.status_code == 413
     assert r.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"

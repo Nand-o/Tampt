@@ -78,8 +78,67 @@ void main() {
 
   test('Buat sekarang dengan jawaban kosong dicatat sebagai dilewati', () async {
     await startBalanced();
+    await c.setDraftAnswer('  \t\n ');
     await c.finalizeNow();
     expect(api.requests.last.turns.single.outcome, TurnOutcome.skipped);
+    expect(api.requests.last.turns.single.answer, isNull);
+  });
+
+  for (final finalize in [false, true]) {
+    test('${finalize ? 'Buat sekarang' : 'Lanjut'} menolak 601 code point sebelum mengirim', () async {
+      await startBalanced();
+      final valid = '${'x' * 596}😀👩‍💻';
+      final tooLong = '${valid}x';
+
+      Future<void> send(String text) async {
+        if (finalize) {
+          await c.setDraftAnswer(text);
+          await c.finalizeNow();
+        } else {
+          await c.answer(text);
+        }
+      }
+
+      await send(tooLong);
+      expect(api.requests, hasLength(1));
+      expect(c.session!.pendingQuestion!.id, 'q1');
+      expect(c.session!.pendingAction, isNull);
+      await send(' $valid ');
+      expect(api.requests.last.turns.single.answer, valid);
+    });
+  }
+
+  test('revisi jawaban memakai batas code point yang sama', () async {
+    await startBalanced();
+    await c.answer('Jawaban awal');
+    final valid = '${'x' * 596}😀👩‍💻';
+
+    expect(await c.reviseAnswer(1, ' \t\n '), isFalse);
+    expect(await c.reviseAnswer(1, '${valid}x'), isFalse);
+    expect(c.session!.turns.single.answer, 'Jawaban awal');
+    expect(await c.reviseAnswer(1, ' $valid '), isTrue);
+    expect(c.session!.turns.single.answer, valid);
+    await c.resume();
+    expect(api.requests.last.turns.single.answer, valid);
+  });
+
+  test('jawaban lama yang terlalu panjang dibuka lagi sebagai draf yang bisa diperbaiki', () async {
+    await startBalanced();
+    final stored = c.session!;
+    final tooLong = 'x' * 601;
+    await repo.save(stored.copyWith(pendingAction: PendingAction(
+      intent: ComposeIntent.next,
+      activeOutcome: TurnOutcome.answered,
+      activeAnswer: tooLong,
+    )));
+
+    await c.load(stored.id);
+    expect(c.session!.pendingQuestion!.id, 'q1');
+    expect(c.session!.draftAnswer, tooLong);
+    expect(c.session!.pendingAction, isNull);
+    expect(api.requests, hasLength(1));
+    await c.answer('x' * 600);
+    expect((await repo.get(stored.id))!.turns.single.answer, 'x' * 600);
   });
 
   test('gagal mempertahankan pertanyaan, draf jawaban, dan aksi untuk coba lagi', () async {

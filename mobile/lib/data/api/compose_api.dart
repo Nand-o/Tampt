@@ -118,6 +118,9 @@ class HttpComposeApi implements ComposeApi {
     } on http.ClientException {
       throw const ApiException(ApiFailureKind.offline, 'OFFLINE', 'Tidak ada koneksi ke server.');
     }
+    if (res.statusCode == 413) {
+      throw const ApiException(ApiFailureKind.invalid, 'PAYLOAD_TOO_LARGE', 'Ukuran permintaan melebihi batas.');
+    }
     Map<String, dynamic> data;
     try {
       data = (jsonDecode(utf8.decode(res.bodyBytes)) as Map).cast<String, dynamic>();

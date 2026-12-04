@@ -172,7 +172,10 @@ class ErrorView extends StatelessWidget {
         ),
       ApiFailureKind.blocked => ('Permintaan ditolak', 'Permintaan ini tidak dapat diproses. Sunting idemu, lalu coba lagi.'),
       ApiFailureKind.access => ('Akses belum terverifikasi', 'Aplikasi belum bisa diverifikasi oleh server. Coba lagi.'),
-      ApiFailureKind.invalid => ('Permintaan tidak valid', error.message),
+      ApiFailureKind.invalid => (
+          error.code == 'PAYLOAD_TOO_LARGE' ? 'Permintaan terlalu besar' : 'Permintaan tidak valid',
+          error.message,
+        ),
       ApiFailureKind.disabled => ('Sedang dihentikan', 'Penyusunan sedang dihentikan sementara. Coba lagi nanti.'),
       ApiFailureKind.model => ('Hasil belum lengkap', 'Model memberi jawaban yang tidak lengkap. Coba lagi.'),
     };

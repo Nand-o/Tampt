@@ -1,8 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tampt/app_services.dart';
+import 'package:tampt/core/widgets/controls.dart';
 import 'package:tampt/data/api/compose_api.dart';
 import 'package:tampt/data/models.dart';
 import 'package:tampt/data/session_repository.dart';
@@ -73,10 +76,110 @@ void main() {
     final api = ScriptedApi(untilLimit);
     await t.pumpWidget(testApp(await testServices(api)));
     await settle(t);
+    await t.enterText(find.byType(TextField), '   \t\n');
     await t.tap(find.text('Lanjut'));
     await settle(t);
     expect(find.text('Tulis dulu idemu, atau pilih salah satu contoh.'), findsOneWidget);
     expect(api.requests, isEmpty);
+  });
+
+  testWidgets('Beranda menghitung 3.000 code point pada teks yang dikirim', (t) async {
+    setPhoneSize(t);
+    final api = ScriptedApi(result);
+    await t.pumpWidget(testApp(await testServices(api, prefs: {'notice_version': 1})));
+    await settle(t);
+    final input = '${'x' * 2996}😀👩‍💻';
+
+    await t.enterText(find.byType(TextField), '${input}x');
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    expect(api.requests, isEmpty);
+
+    await t.enterText(find.byType(TextField), '  $input  ');
+    await settle(t);
+    expect(find.text('3.000/3.000'), findsOneWidget);
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    expect(api.requests.single.initialInput, input);
+  });
+
+  for (final withOption in [false, true]) {
+    testWidgets('batas 600/601 untuk ${withOption ? 'opsi dan catatan' : 'catatan saja'}', (t) async {
+      setPhoneSize(t);
+      const option = 'A😀';
+      final api = ScriptedApi((request) => request.turns.isEmpty
+          ? question(request, options: withOption ? const [option] : const [])
+          : result(request));
+      await t.pumpWidget(testApp(await testServices(api, prefs: {'notice_version': 1})));
+      await settle(t);
+      await t.enterText(find.byType(TextField), 'Latihan graf');
+      await t.tap(find.text('Lanjut'));
+      await settle(t);
+      if (withOption) {
+        await t.tap(find.text(option));
+        await settle(t);
+      }
+
+      final noteLimit = withOption ? 595 : 600;
+      final note = withOption ? 'x' * noteLimit : '${'x' * (noteLimit - 4)}😀👩‍💻';
+      final field = find.byType(TextField);
+      final next = find.widgetWithText(PrimaryButton, 'Lanjut');
+      final finalize = find.widgetWithText(StagePill, 'Buat sekarang');
+      await t.enterText(field, '${note}x');
+      await settle(t);
+      expect(t.widget<PrimaryButton>(next).onPressed, isNull);
+      expect(t.widget<StagePill>(finalize).onPressed, isNull);
+      expect(find.text('${noteLimit + 1}/$noteLimit'), findsOneWidget);
+      await t.tap(next);
+      await t.tap(finalize);
+      await settle(t);
+      expect(api.requests, hasLength(1));
+
+      await t.enterText(field, '  $note  ');
+      await settle(t);
+      expect(find.text('$noteLimit/$noteLimit'), findsOneWidget);
+      expect(t.widget<PrimaryButton>(next).onPressed, isNotNull);
+      expect(t.widget<StagePill>(finalize).onPressed, isNotNull);
+      await t.tap(withOption ? finalize : next);
+      await settle(t);
+      expect(api.requests, hasLength(2));
+      expect(api.requests.last.intent, withOption ? ComposeIntent.finalize : ComposeIntent.next);
+      expect(api.requests.last.turns.single.answer, withOption ? '$option — $note' : note);
+    });
+  }
+
+  testWidgets('HTTP 413 dari proksi menampilkan pesan ukuran dan menjaga ide', (t) async {
+    setPhoneSize(t);
+    final settings = (await testServices(ScriptedApi(result), prefs: {'notice_version': 1})).settings;
+    final sessions = MemorySessionStore();
+    final api = HttpComposeApi(
+      baseUrl: 'http://backend.test',
+      installId: 'install-uji',
+      client: MockClient((_) async => http.Response('<html>Payload Too Large</html>', 413)),
+    );
+    const input = 'Bantu aku belajar graf';
+    await t.pumpWidget(testApp(AppServices(settings: settings, sessions: sessions, api: api)));
+    await settle(t);
+    await t.enterText(find.byType(TextField), input);
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    expect(find.text('Permintaan terlalu besar'), findsOneWidget);
+    expect(find.text('Ukuran permintaan melebihi batas.'), findsOneWidget);
+    expect((await sessions.list()).single.initialInput, input);
+
+    await t.tap(find.text('Sunting permintaan'));
+    await settle(t);
+    final editor = find.byType(TextField);
+    expect(t.widget<TextField>(editor).controller!.text, input);
+    final textAtLimit = '${'x' * 2996}😀👩‍💻';
+    final save = find.widgetWithText(PrimaryButton, 'Simpan');
+    await t.enterText(editor, '${textAtLimit}x');
+    await settle(t);
+    expect(t.widget<PrimaryButton>(save).onPressed, isNull);
+    await t.enterText(editor, '  $textAtLimit  ');
+    await settle(t);
+    expect(find.text('3.000/3.000'), findsOneWidget);
+    expect(t.widget<PrimaryButton>(save).onPressed, isNotNull);
   });
 
   testWidgets('alur utama: pemberitahuan data, klarifikasi, hasil, salin', (t) async {

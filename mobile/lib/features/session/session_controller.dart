@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/config.dart';
+import '../../core/text_limits.dart';
 import '../../data/api/compose_api.dart';
 import '../../data/models.dart';
 import '../../data/session_repository.dart';
@@ -78,6 +80,14 @@ class SessionController extends ChangeNotifier {
     try {
       final session = await _repo.get(id);
       if (_loadToken != token || _disposed) return null;
+      final pending = session?.pendingAction;
+      if (session != null && pending != null && !_canSendAction(pending)) {
+        // Aksi lama yang ditolak tetap bisa diperbaiki di layar klarifikasi.
+        return _session = session.copyWith(
+          draftAnswer: session.draftAnswer ?? pending.activeAnswer,
+          pendingAction: null,
+        );
+      }
       return _session = session;
     } catch (_) {
       if (_loadToken == token) _storageFailed = true;
@@ -116,8 +126,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> answer(String text) {
     final t = text.trim();
-    if (t.isEmpty || _session?.pendingQuestion == null || _busy) return Future.value();
-    _session = _session!.copyWith(draftAnswer: t); // tetap ada bila request gagal
+    if (_session?.pendingQuestion == null) return Future.value();
     return _run(PendingAction(intent: ComposeIntent.next, activeAnswer: t, activeOutcome: TurnOutcome.answered));
   }
 
@@ -162,7 +171,7 @@ class SessionController extends ChangeNotifier {
   Future<bool> reviseAnswer(int position, String newAnswer) async {
     final s = _session;
     final t = newAnswer.trim();
-    if (s == null || _busy || t.isEmpty) return false;
+    if (s == null || _busy || !isValidAnswer(t)) return false;
     final idx = s.turns.indexWhere((x) => x.position == position);
     if (idx < 0) return false;
     final old = s.turns[idx];
@@ -187,7 +196,7 @@ class SessionController extends ChangeNotifier {
     final s = _session;
     if (s == null || _busy) return false;
     final text = (input ?? s.initialInput).trim();
-    if (text.isEmpty) return false;
+    if (text.isEmpty || countChars(text) > AppConfig.maxInputChars) return false;
     await _branch(s.copyWith(
       initialInput: text,
       purpose: purpose ?? s.purpose,
@@ -230,9 +239,12 @@ class SessionController extends ChangeNotifier {
 
   // ---------------------------------------------------------------- inti request
 
+  static bool _canSendAction(PendingAction action) =>
+      action.activeOutcome != TurnOutcome.answered || isValidAnswer(action.activeAnswer ?? '');
+
   Future<void> _run(PendingAction action) async {
     final s = _session;
-    if (s == null || _busy) return;
+    if (s == null || _busy || !_canSendAction(action)) return;
     // Kunci segera (sebelum await apa pun) agar ketukan ganda tidak lolos.
     final requestId = _uuid.v4();
     final revision = s.revision;
@@ -257,7 +269,10 @@ class SessionController extends ChangeNotifier {
       ));
     }
 
-    final snapshot = s.copyWith(pendingAction: action);
+    final snapshot = s.copyWith(
+      draftAnswer: action.activeAnswer ?? s.draftAnswer,
+      pendingAction: action,
+    );
     _session = snapshot;
     _notify();
 
