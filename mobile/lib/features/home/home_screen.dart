@@ -90,43 +90,53 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _continue() async {
-    final input = _text.text.trim();
+    if (_starting) return;
+    final draft = _text.text;
+    final input = draft.trim();
     if (input.isEmpty) {
       setState(() => _error = 'Tulis dulu idemu, atau pilih salah satu contoh.');
       _focus.requestFocus();
       return;
     }
-    if (_text.text.length > AppConfig.maxInputChars) {
+    if (draft.length > AppConfig.maxInputChars) {
       setState(() => _error = 'Maksimal ${formatCount(AppConfig.maxInputChars)} karakter. Ringkas teksnya dulu.');
       return;
     }
-    if (_starting) return;
     _focus.unfocus();
-    if (!_settings.noticeAccepted) {
-      final ok = await showDataNoticeSheet(context);
-      if (!ok || !mounted) return;
-      await _settings.acceptNotice();
+    setState(() {
+      _starting = true;
+      _error = null;
+    });
+    final sessionId = const Uuid().v4();
+    try {
+      if (!_settings.noticeAccepted) {
+        final ok = await showDataNoticeSheet(context);
+        if (!ok || !mounted) return;
+        await _settings.acceptNotice();
+      }
+      if (!mounted) return;
+      final now = DateTime.now();
+      final session = Session(
+        id: sessionId,
+        initialInput: input,
+        purpose: _settings.homePurpose,
+        depth: _settings.homeDepth,
+        status: SessionStatus.draft,
+        revision: 0,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final saved = await context.read<AppServices>().sessions.save(session, allowCreate: true);
+      if (!saved) throw StateError('Sesi baru tidak tersimpan.');
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Draf belum bisa disimpan di HP ini. Coba lagi.');
+      return;
+    } finally {
+      if (mounted) setState(() => _starting = false);
     }
     if (!mounted) return;
-    setState(() => _starting = true);
-    final services = context.read<AppServices>();
-    final now = DateTime.now();
-    final session = Session(
-      id: const Uuid().v4(),
-      initialInput: input,
-      purpose: _settings.homePurpose,
-      depth: _settings.homeDepth,
-      status: SessionStatus.draft,
-      revision: 0,
-      createdAt: now,
-      updatedAt: now,
-      pendingAction: const PendingAction(intent: ComposeIntent.next),
-    );
-    await services.sessions.save(session, allowCreate: true);
-    _text.clear();
-    if (!mounted) return;
-    setState(() => _starting = false);
-    context.push('/session/${session.id}', extra: true);
+    if (_text.text == draft) _text.clear();
+    context.push('/session/$sessionId', extra: true);
   }
 
   @override

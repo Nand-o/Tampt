@@ -31,6 +31,23 @@ class _RetryableDraftSettings extends SettingsStore {
   }
 }
 
+class _FlakySessionStore extends MemorySessionStore {
+  bool canSave = true;
+  bool canRead = true;
+
+  @override
+  Future<bool> save(Session session, {bool allowCreate = false}) async {
+    if (!canSave) throw StateError('Penyimpanan uji sedang tidak tersedia');
+    return super.save(session, allowCreate: allowCreate);
+  }
+
+  @override
+  Future<Session?> get(String id) async {
+    if (!canRead) throw StateError('Sesi uji belum bisa dibaca');
+    return super.get(id);
+  }
+}
+
 Future<void> _seedHistory(SessionStore sessions) async {
   final now = DateTime(2026, 12, 3);
   await sessions.save(
@@ -145,6 +162,125 @@ void main() {
     await settle(t, 20);
     expect(find.text('Siap digunakan'), findsOneWidget);
     expect(api.requests.map((r) => r.requestId).toSet().length, 2);
+  });
+
+  testWidgets('aksi tertunda ditawarkan dari Riwayat setelah aplikasi dibuka ulang', (t) async {
+    setPhoneSize(t);
+    final api = ScriptedApi((request) {
+      if (request.turns.isEmpty) return question(request);
+      throw const ApiException(ApiFailureKind.offline, 'OFFLINE', 'Terputus');
+    });
+    final services = await testServices(api, prefs: {'notice_version': 1});
+    const input = 'Bantu belajar graf';
+
+    await t.pumpWidget(testApp(services));
+    await settle(t);
+    await t.enterText(find.byType(TextField), input);
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    await t.tap(find.text('A'));
+    await settle(t);
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    expect(find.text('Gangguan koneksi'), findsOneWidget);
+    final failed = api.requests.last;
+
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpWidget(testApp(services));
+    await settle(t);
+    await t.tap(find.text('Riwayat'));
+    await settle(t);
+    await t.tap(find.text(input));
+    await settle(t);
+    expect(find.text('Penyusunan terakhir belum selesai.'), findsOneWidget);
+    expect(api.requests, hasLength(2));
+
+    await t.tap(find.text('Nanti'));
+    await settle(t);
+    expect(find.text(input), findsOneWidget);
+    expect(api.requests, hasLength(2));
+    await t.tap(find.text(input));
+    await settle(t);
+    api.responder = (request) => result(request);
+    await t.tap(find.text('Coba lagi'));
+    await settle(t);
+
+    expect(find.text('Siap digunakan'), findsOneWidget);
+    expect(api.requests, hasLength(3));
+    expect(api.requests.last.requestId, isNot(failed.requestId));
+    expect(api.requests.last.turns.single.answer, 'A');
+    expect((await services.sessions.list()).single.turns.single.answer, 'A');
+  });
+
+  testWidgets('sesi yang hilang menawarkan jalan kembali ke Riwayat', (t) async {
+    setPhoneSize(t);
+    final api = ScriptedApi(untilLimit);
+    final services = await testServices(api);
+    await _seedHistory(services.sessions);
+    await t.pumpWidget(testApp(services));
+    await settle(t);
+    await t.tap(find.text('Riwayat'));
+    await settle(t);
+
+    await services.sessions.delete('sesi-uji');
+    await t.tap(find.text('Latihan graf'));
+    await settle(t);
+    expect(find.text('Sesi tidak ditemukan.'), findsOneWidget);
+    await t.tap(find.text('Ke Riwayat'));
+    await settle(t);
+    expect(find.text('Belum ada riwayat'), findsOneWidget);
+    expect(api.requests, isEmpty);
+  });
+
+  testWidgets('gagal menyimpan sesi baru mempertahankan draf Beranda dan memungkinkan ulang', (t) async {
+    setPhoneSize(t);
+    final api = ScriptedApi(untilLimit);
+    final settings = (await testServices(api, prefs: {'notice_version': 1})).settings;
+    final sessions = _FlakySessionStore()..canSave = false;
+    const input = 'Bantu belajar graf';
+    await t.pumpWidget(testApp(AppServices(settings: settings, sessions: sessions, api: api)));
+    await settle(t);
+    await t.enterText(find.byType(TextField), input);
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    expect(t.takeException(), isNull);
+    expect(find.text('Draf belum bisa disimpan di HP ini. Coba lagi.'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, input);
+    expect(settings.homeDraft, input);
+    expect(api.requests, isEmpty);
+
+    sessions.canSave = true;
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    expect(find.text('Pertanyaan 1?'), findsOneWidget);
+    expect((await sessions.list()).single.initialInput, input);
+    expect(api.requests.single.initialInput, input);
+  });
+
+  testWidgets('gagal membaca sesi dapat dicoba lagi tanpa otomatis mengirim draf', (t) async {
+    setPhoneSize(t);
+    final api = ScriptedApi(untilLimit);
+    final settings = (await testServices(api)).settings;
+    final sessions = _FlakySessionStore()..canRead = false;
+    await _seedHistory(sessions);
+    await t.pumpWidget(testApp(AppServices(settings: settings, sessions: sessions, api: api)));
+    await settle(t);
+    await t.tap(find.text('Riwayat'));
+    await settle(t);
+    await t.tap(find.text('Latihan graf'));
+    await settle(t);
+    expect(find.text('Sesi belum bisa dibuka dari HP ini.'), findsOneWidget);
+    expect(api.requests, isEmpty);
+
+    sessions.canRead = true;
+    await t.tap(find.text('Coba lagi'));
+    await settle(t);
+    expect(find.text('Draf tersimpan'), findsOneWidget);
+    expect(api.requests, isEmpty);
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    expect(find.text('Pertanyaan 1?'), findsOneWidget);
+    expect(api.requests.single.initialInput, 'Latihan graf');
   });
 
   testWidgets('riwayat kosong lalu terisi setelah sesi, dan bisa dihapus', (t) async {

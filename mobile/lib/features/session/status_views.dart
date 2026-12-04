@@ -104,7 +104,46 @@ class WaitingView extends StatelessWidget {
   }
 }
 
-/// ERR-01..05 · Gangguan. Konteks lokal tetap aman.
+/// ERR-05 dan pemulihan ketika sesi gagal dibuka atau disimpan.
+class SessionRecoveryView extends StatelessWidget {
+  const SessionRecoveryView({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.onAction,
+    required this.onBack,
+    this.onLater,
+  });
+
+  final String title;
+  final String message;
+  final String actionLabel;
+  final VoidCallback onAction;
+  final VoidCallback onBack;
+  final VoidCallback? onLater;
+
+  @override
+  Widget build(BuildContext context) => _StageLayout(
+        onBack: onBack,
+        dots: const TitikSusun(state: TitikState.disconnected, seed: 42),
+        label: title,
+        message: message,
+        actions: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PrimaryButton(label: actionLabel, onPressed: onAction),
+            if (onLater != null) ...[
+              const SizedBox(height: 4),
+              Center(child: SubtleTextButton(label: 'Nanti', onPressed: onLater)),
+            ],
+          ],
+        ),
+      );
+}
+
+/// ERR-01..04 · Gangguan saat menyusun. Konteks lokal tetap aman.
 class ErrorView extends StatelessWidget {
   const ErrorView({
     super.key,

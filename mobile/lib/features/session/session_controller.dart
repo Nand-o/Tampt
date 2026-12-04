@@ -33,6 +33,12 @@ class SessionController extends ChangeNotifier {
   ApiException? _error;
   ApiException? get error => _error;
 
+  bool _storageFailed = false;
+  bool get storageFailed => _storageFailed;
+
+  Object? _loadToken;
+  bool get loading => _loadToken != null;
+
   String? _activeRequestId;
   bool _disposed = false;
 
@@ -56,7 +62,6 @@ class SessionController extends ChangeNotifier {
       revision: 0,
       createdAt: now,
       updatedAt: now,
-      pendingAction: const PendingAction(intent: ComposeIntent.next),
     );
     await _repo.save(s, allowCreate: true);
     _session = s;
@@ -67,20 +72,37 @@ class SessionController extends ChangeNotifier {
   }
 
   Future<Session?> load(String id) async {
-    _session = await _repo.get(id);
-    _error = null;
-    _busy = false;
-    _activeRequestId = null;
+    _resetSession();
+    final token = _loadToken = Object();
     _notify();
-    return _session;
+    try {
+      final session = await _repo.get(id);
+      if (_loadToken != token || _disposed) return null;
+      return _session = session;
+    } catch (_) {
+      if (_loadToken == token) _storageFailed = true;
+      return null;
+    } finally {
+      if (_loadToken == token) {
+        _loadToken = null;
+        _notify();
+      }
+    }
   }
 
   void clear() {
+    _resetSession();
+    _notify();
+  }
+
+  void _resetSession() {
+    _loadToken = null;
     _session = null;
     _error = null;
+    _storageFailed = false;
     _busy = false;
+    _busyIntent = null;
     _activeRequestId = null;
-    _notify();
   }
 
   // ---------------------------------------------------------------- aksi klarifikasi
@@ -178,6 +200,7 @@ class SessionController extends ChangeNotifier {
   Future<void> _branch(Session next) async {
     _activeRequestId = null;
     _error = null;
+    _storageFailed = false;
     _session = next.copyWith(
       revision: next.revision + 1,
       status: SessionStatus.draft,
@@ -185,7 +208,7 @@ class SessionController extends ChangeNotifier {
       draftAnswer: null,
       generatedResult: null,
       editedPrompt: null,
-      pendingAction: const PendingAction(intent: ComposeIntent.next),
+      pendingAction: null,
     );
     await _repo.save(_session!);
     _notify();
@@ -217,6 +240,7 @@ class SessionController extends ChangeNotifier {
     _busy = true;
     _busyIntent = action.intent;
     _error = null;
+    _storageFailed = false;
 
     final turns = [...s.turns];
     final q = s.pendingQuestion;
@@ -233,21 +257,26 @@ class SessionController extends ChangeNotifier {
       ));
     }
 
+    final snapshot = s.copyWith(pendingAction: action);
+    _session = snapshot;
     _notify();
 
+    var saving = true;
     try {
       // Simpan snapshot aksi agar dapat diteruskan setelah gagal atau restart.
-      _session = s.copyWith(pendingAction: action);
-      if (!await _repo.save(_session!)) {
+      final snapshotSaved = await _repo.save(snapshot);
+      if (!_isCurrent(requestId, revision, s.id)) return;
+      if (!snapshotSaved) {
         _session = null; // sesi sudah dihapus
         return;
       }
 
+      saving = false;
       final res = await _api.compose(ComposeRequest(
         requestId: requestId,
         intent: action.intent,
         purpose: s.purpose,
-        depth: _session!.depth,
+        depth: s.depth,
         initialInput: s.initialInput,
         turns: turns,
       ));
@@ -275,15 +304,19 @@ class SessionController extends ChangeNotifier {
           pendingAction: null,
         );
       }
+      saving = true;
       final saved = await _repo.save(next);
       if (!_isCurrent(requestId, revision, s.id)) return;
       _session = saved ? next : null;
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!_isCurrent(requestId, revision, s.id)) return;
-      _error = e;
-    } catch (_) {
-      if (!_isCurrent(requestId, revision, s.id)) return;
-      _error = const ApiException(ApiFailureKind.model, 'UNKNOWN', 'Terjadi kesalahan tak terduga.');
+      if (saving) {
+        _storageFailed = true;
+      } else {
+        _error = e is ApiException
+            ? e
+            : const ApiException(ApiFailureKind.model, 'UNKNOWN', 'Terjadi kesalahan tak terduga.');
+      }
     } finally {
       if (_activeRequestId == requestId) {
         _activeRequestId = null;

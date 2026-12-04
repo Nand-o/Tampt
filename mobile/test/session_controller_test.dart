@@ -8,6 +8,19 @@ import 'package:tampt/features/session/session_controller.dart';
 
 import 'support/fakes.dart';
 
+class _ControlledSessionStore extends MemorySessionStore {
+  bool failSave = false;
+  Completer<void>? saveGate;
+
+  @override
+  Future<bool> save(Session session, {bool allowCreate = false}) async {
+    if (failSave) throw StateError('Penyimpanan uji gagal');
+    final gate = saveGate;
+    if (gate != null) await gate.future;
+    return super.save(session, allowCreate: allowCreate);
+  }
+}
+
 void main() {
   late SessionRepository repo;
   late ScriptedApi api;
@@ -77,6 +90,7 @@ void main() {
     expect(c.session!.turns, isEmpty);
     expect(c.session!.pendingQuestion!.id, 'q1');
     expect(c.session!.draftAnswer, 'Latihan soal');
+    final failed = api.requests.last;
 
     // Restart aplikasi: aksi tertunda dibaca ulang dari SQLite.
     final restarted = SessionController(repository: repo, api: api);
@@ -87,6 +101,12 @@ void main() {
     await restarted.resume();
     expect(restarted.session!.turns.single.answer, 'Latihan soal');
     expect(restarted.session!.pendingQuestion!.id, 'q2');
+    final retry = api.requests.last;
+    expect(retry.requestId, isNot(failed.requestId));
+    expect(retry.toJson()..remove('requestId'), failed.toJson()..remove('requestId'));
+    final saved = await repo.get(restarted.session!.id);
+    expect(saved!.turns.single.answer, 'Latihan soal');
+    expect(saved.pendingAction, isNull);
     final ids = api.requests.map((r) => r.requestId).toSet();
     expect(ids.length, api.requests.length, reason: 'retry memakai requestId baru');
   });
@@ -101,6 +121,48 @@ void main() {
     gate.complete(question(api.requests.last));
     await Future.wait([f1, f2, f3]);
     expect(api.requests.length, 2);
+  });
+
+  test('gagal menyimpan aksi memberi error lokal dan retry mencatat jawaban sekali', () async {
+    final store = _ControlledSessionStore();
+    final controller = SessionController(repository: store, api: api);
+    addTearDown(controller.dispose);
+    final session = await controller.start(input: 'Latihan graf', purpose: Purpose.learning, depth: Depth.balanced);
+
+    store.failSave = true;
+    await controller.answer('Latihan soal');
+    expect(controller.storageFailed, isTrue);
+    expect(controller.error, isNull);
+    expect(controller.session!.draftAnswer, 'Latihan soal');
+    expect(controller.session!.pendingAction!.activeAnswer, 'Latihan soal');
+    expect((await store.get(session.id))!.turns, isEmpty);
+    expect(api.requests, hasLength(1));
+
+    store.failSave = false;
+    await controller.resume();
+    expect(controller.storageFailed, isFalse);
+    expect(api.requests, hasLength(2));
+    expect(api.requests.last.turns.single.answer, 'Latihan soal');
+    expect((await store.get(session.id))!.turns.single.answer, 'Latihan soal');
+  });
+
+  test('menunggu simpan lalu pindah sesi membatalkan pengiriman lama', () async {
+    final store = _ControlledSessionStore();
+    final controller = SessionController(repository: store, api: api);
+    addTearDown(controller.dispose);
+    final first = await controller.start(input: 'Latihan SQL', purpose: Purpose.learning, depth: Depth.balanced);
+    final second = await controller.start(input: 'Latihan graf', purpose: Purpose.learning, depth: Depth.deep);
+    await controller.load(first.id);
+
+    final gate = store.saveGate = Completer<void>();
+    final pending = controller.answer('Latihan soal');
+    await controller.load(second.id);
+    gate.complete();
+    await pending;
+
+    expect(api.requests, hasLength(2));
+    expect(controller.session!.id, second.id);
+    expect(controller.session!.turns, isEmpty);
   });
 
   test('menurunkan kedalaman tidak memicu request dan aksi berikutnya menyusun hasil', () async {
@@ -136,6 +198,7 @@ void main() {
     expect(s.turns.single.answer, 'latihan');
     expect(s.status, SessionStatus.draft);
     expect(s.pendingQuestion, isNull);
+    expect(s.pendingAction, isNull);
     expect(s.revision, 1);
 
     api.responder = untilLimit;
