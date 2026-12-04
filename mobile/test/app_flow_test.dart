@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -167,7 +169,7 @@ void main() {
     expect(find.text('Ukuran permintaan melebihi batas.'), findsOneWidget);
     expect((await sessions.list()).single.initialInput, input);
 
-    await t.tap(find.text('Sunting permintaan'));
+    await t.tap(find.text('Ubah permintaan'));
     await settle(t);
     final editor = find.byType(TextField);
     expect(t.widget<TextField>(editor).controller!.text, input);
@@ -225,6 +227,58 @@ void main() {
     expect(find.text('Prompt disalin'), findsOneWidget);
   });
 
+  testWidgets('dua ketukan cepat pada Lanjut hanya mengirim satu jawaban', (t) async {
+    setPhoneSize(t);
+    final response = Completer<ComposeResponse>();
+    final api = ScriptedApi((request) => request.turns.isEmpty ? question(request) : response.future);
+    await t.pumpWidget(testApp(await testServices(api, prefs: {'notice_version': 1})));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'Latihan graf');
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    await t.tap(find.text('A'));
+    await settle(t);
+
+    await t.tap(find.text('Lanjut'));
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    expect(api.requests, hasLength(2));
+    expect(api.requests.last.turns.single.answer, 'A');
+    response.complete(result(api.requests.last));
+    await settle(t);
+    expect(find.text('Siap digunakan'), findsOneWidget);
+  });
+
+  testWidgets('respons dengan ID yang salah menampilkan pemulihan tanpa membuang jawaban', (t) async {
+    setPhoneSize(t);
+    final api = ScriptedApi((request) => request.turns.isEmpty
+        ? question(request)
+        : result(request, requestId: 'request-lain'));
+    final services = await testServices(api, prefs: {'notice_version': 1});
+    await t.pumpWidget(testApp(services));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'Latihan graf');
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+    await t.tap(find.text('A'));
+    await settle(t);
+    await t.tap(find.text('Lanjut'));
+    await settle(t);
+
+    expect(find.text('Gangguan respons'), findsOneWidget);
+    final saved = (await services.sessions.list()).single;
+    expect(saved.pendingAction!.activeAnswer, 'A');
+    expect(saved.turns, isEmpty);
+    final failedId = api.requests.last.requestId;
+
+    api.responder = result;
+    await t.tap(find.text('Coba lagi'));
+    await settle(t);
+    expect(find.text('Siap digunakan'), findsOneWidget);
+    expect(api.requests.last.requestId, isNot(failedId));
+    expect((await services.sessions.list()).single.turns.single.answer, 'A');
+  });
+
   testWidgets('hasil perlu dilengkapi menampilkan isian dan status berubah setelah diedit', (t) async {
     setPhoneSize(t);
     final api = ScriptedApi((r) => result(r,
@@ -266,6 +320,44 @@ void main() {
     expect(find.text('Siap digunakan'), findsOneWidget);
     expect(api.requests.map((r) => r.requestId).toSet().length, 2);
   });
+
+  for (final (failure, message, primaryAction) in const [
+    (ApiException(ApiFailureKind.timeout, 'CLIENT_TIMEOUT', 'Timeout'),
+      'Penyusunan terlalu lama. Idemu tetap tersimpan.', 'Coba lagi'),
+    (ApiException(ApiFailureKind.quota, 'RATE_LIMITED', 'Batas tercapai'),
+      'Batas penyusunan tercapai. Coba lagi nanti.', 'Coba lagi'),
+    (ApiException(ApiFailureKind.access, 'APP_CHECK_REQUIRED', 'Akses ditolak'),
+      'Tampt belum bisa memverifikasi aplikasi ini.', 'Coba lagi'),
+    (ApiException(ApiFailureKind.invalid, 'INVALID_INPUT', 'Periksa jawabanmu.'),
+      'Periksa jawabanmu.', 'Ubah permintaan'),
+    (ApiException(ApiFailureKind.model, 'MODEL_UNAVAILABLE', 'Model terganggu'),
+      'Layanan sedang bermasalah. Idemu tetap tersimpan.', 'Coba lagi'),
+  ]) {
+    testWidgets('${failure.code} memakai jalur pemulihan yang mempertahankan draf', (t) async {
+      setPhoneSize(t);
+      final api = ScriptedApi((request) {
+        if (request.turns.isEmpty) return question(request);
+        throw failure;
+      });
+      final services = await testServices(api, prefs: {'notice_version': 1});
+      await t.pumpWidget(testApp(services));
+      await settle(t);
+      await t.enterText(find.byType(TextField), 'Latihan graf');
+      await t.tap(find.text('Lanjut'));
+      await settle(t);
+      await t.tap(find.text('A'));
+      await settle(t);
+      await t.tap(find.text('Lanjut'));
+      await settle(t);
+      expect(find.text(message), findsOneWidget);
+      expect(find.widgetWithText(PrimaryButton, primaryAction), findsOneWidget);
+      final saved = (await services.sessions.list()).single;
+      expect(saved.initialInput, 'Latihan graf');
+      expect(saved.draftAnswer, 'A');
+      expect(saved.pendingAction!.activeAnswer, 'A');
+      expect(saved.turns, isEmpty);
+    });
+  }
 
   testWidgets('aksi tertunda ditawarkan dari Riwayat setelah aplikasi dibuka ulang', (t) async {
     setPhoneSize(t);

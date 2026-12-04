@@ -296,6 +296,12 @@ class SessionController extends ChangeNotifier {
         turns: turns,
       ));
       if (!_isCurrent(requestId, revision, s.id)) return;
+      final hasQuestion = res.question != null;
+      final hasResult = res.result != null;
+      final mustFinalize = action.intent == ComposeIntent.finalize || turns.length >= s.depth.limit;
+      if (res.requestId != requestId || hasQuestion == hasResult || (hasQuestion && mustFinalize)) {
+        throw ApiException.badResponse;
+      }
       final cur = _session!;
       final Session next;
       if (res.result != null) {
