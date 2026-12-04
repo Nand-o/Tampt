@@ -8,6 +8,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.config import Settings
 from app.main import create_app
+from app.providers import fake
 from app.providers.base import Draft
 from app.quota import QuotaStore
 from app.schemas import MAX_REQUEST_BYTES, ComposeRequest, ComposeResponse, ErrorResponse
@@ -260,6 +261,24 @@ def test_auto_routing(client, text, expected):
 
 
 # ---------- Kegagalan ----------
+
+@pytest.mark.parametrize("intent,kind", [("next", "question"), ("finalize", "result")])
+def test_slow_fake_delays_without_changing_response(client, monkeypatch, intent, kind):
+    pauses = []
+    monkeypatch.setattr(fake, "sleep", pauses.append, raising=False)
+    # Input ini tetap perlu klarifikasi walau marker menjadikannya 28 kata.
+    idea = "Buat latihan " + "graf " * 25
+    plain = body(idea, intent=intent)
+    normal = post(client, plain)
+    assert normal.status_code == 200
+    assert normal.json()["kind"] == kind
+    assert pauses == []
+
+    delayed = post(client, {**plain, "initialInput": f"{idea}#fake-slow"})
+    assert delayed.status_code == 200
+    assert delayed.json() == normal.json()
+    assert pauses == [8]
+
 
 @pytest.mark.parametrize(
     "tag,status,code",

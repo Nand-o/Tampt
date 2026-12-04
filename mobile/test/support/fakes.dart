@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tampt/data/api/compose_api.dart';
 import 'package:tampt/data/db/tampt_database.dart';
@@ -13,6 +16,16 @@ Future<SessionRepository> memoryRepository() async {
 }
 
 typedef Responder = FutureOr<ComposeResponse> Function(ComposeRequest req);
+
+/// Jalankan parser HTTP aplikasi dengan respons mentah atau tertunda dari tes.
+HttpComposeApi scriptedHttpApi(FutureOr<http.Response> Function(http.Request) reply) => HttpComposeApi(
+      baseUrl: 'http://tampt.test',
+      installId: 'install-fixture',
+      client: MockClient((request) async => reply(request)),
+    );
+
+http.Response jsonHttpResponse(Map<String, dynamic> data, {int status = 200, Map<String, String>? headers}) =>
+    http.Response(jsonEncode(data), status, headers: {'content-type': 'application/json; charset=utf-8', ...?headers});
 
 /// API tiruan yang mencatat request dan menjawab sesuai [responder].
 class ScriptedApi implements ComposeApi {

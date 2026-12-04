@@ -50,3 +50,5 @@ Contoh request dan respons yang diuji oleh backend dan Flutter ada di [fixture c
 ## Skenario uji fake provider
 
 Tambahkan kata kunci ke input awal: `#fake-timeout`, `#fake-blocked`, `#fake-broken`, `#fake-unavail`, atau `#fake-always-ask` (terus bertanya sampai batas mode).
+
+Untuk WF-T07, tambahkan `#fake-slow` ke ide sintetis. Provider `fake` menunggu 8 detik sebelum menjawab, sehingga penguji dapat memutus jaringan atau menutup aplikasi saat permintaan berjalan. Saat sesi dibuka lagi dan dicoba ulang, respons mengikuti alur biasa setelah jeda yang sama.

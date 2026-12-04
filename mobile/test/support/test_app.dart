@@ -6,11 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tampt/app.dart';
 import 'package:tampt/app_services.dart';
+import 'package:tampt/data/api/compose_api.dart';
 import 'package:tampt/data/settings_store.dart';
 
 import 'fakes.dart';
 
-Future<AppServices> testServices(ScriptedApi api, {Map<String, Object> prefs = const {}}) async {
+Future<AppServices> testServices(ComposeApi api, {Map<String, Object> prefs = const {}}) async {
   SharedPreferences.setMockInitialValues(prefs);
   final settings = await SettingsStore.load();
   return AppServices(settings: settings, sessions: MemorySessionStore(), api: api);

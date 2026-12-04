@@ -1,9 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tampt/app_services.dart';
@@ -164,22 +164,17 @@ void main() {
 
   testWidgets('HTTP 413 dari proksi menampilkan pesan ukuran dan menjaga ide', (t) async {
     setPhoneSize(t);
-    final settings = (await testServices(ScriptedApi(result), prefs: {'notice_version': 1})).settings;
-    final sessions = MemorySessionStore();
-    final api = HttpComposeApi(
-      baseUrl: 'http://backend.test',
-      installId: 'install-uji',
-      client: MockClient((_) async => http.Response('<html>Payload Too Large</html>', 413)),
-    );
+    final api = scriptedHttpApi((_) => http.Response('<html>Payload Too Large</html>', 413));
+    final services = await testServices(api, prefs: {'notice_version': 1});
     const input = 'Bantu aku belajar graf';
-    await t.pumpWidget(testApp(AppServices(settings: settings, sessions: sessions, api: api)));
+    await t.pumpWidget(testApp(services));
     await settle(t);
     await t.enterText(find.byType(TextField), input);
     await t.tap(find.text('Lanjut'));
     await settle(t);
     expect(find.text('Permintaan terlalu besar'), findsOneWidget);
     expect(find.text('Ukuran permintaan melebihi batas.'), findsOneWidget);
-    expect((await sessions.list()).single.initialInput, input);
+    expect((await services.sessions.list()).single.initialInput, input);
 
     await t.tap(find.text('Ubah permintaan'));
     await settle(t);
@@ -397,35 +392,80 @@ void main() {
     expect(find.text('Siap digunakan'), findsOneWidget);
   });
 
-  testWidgets('respons dengan ID yang salah menampilkan pemulihan tanpa membuang jawaban', (t) async {
-    setPhoneSize(t);
-    final api = ScriptedApi((request) => request.turns.isEmpty
-        ? question(request)
-        : result(request, requestId: 'request-lain'));
-    final services = await testServices(api, prefs: {'notice_version': 1});
-    await t.pumpWidget(testApp(services));
-    await settle(t);
-    await t.enterText(find.byType(TextField), 'Latihan graf');
-    await t.tap(find.text('Lanjut'));
-    await settle(t);
-    await t.tap(find.text('A'));
-    await settle(t);
-    await t.tap(find.text('Lanjut'));
-    await settle(t);
+  http.Response resultResponse(String requestId) => jsonHttpResponse({
+        'schemaVersion': 1,
+        'requestId': requestId,
+        'purposeResolved': 'learning',
+        'kind': 'result',
+        'result': {'prompt': 'Buat latihan graf.', 'readiness': 'ready'},
+      });
 
-    expect(find.text('Gangguan respons'), findsOneWidget);
-    final saved = (await services.sessions.list()).single;
-    expect(saved.pendingAction!.activeAnswer, 'A');
-    expect(saved.turns, isEmpty);
-    final failedId = api.requests.last.requestId;
+  for (final (scenario, title, failure) in [
+    ('JSON rusak', 'Gangguan respons', (String _) => http.Response('{"schemaVersion":', 200)),
+    ('ID respons salah', 'Gangguan respons', (String _) => resultResponse('request-lain')),
+    ('MODEL_TIMEOUT', 'Terlalu lama', (String requestId) => jsonHttpResponse({
+      'schemaVersion': 1,
+      'requestId': requestId,
+      'error': {'code': 'MODEL_TIMEOUT', 'message': 'Model terlalu lama merespons. Coba lagi.'},
+    }, status: 504)),
+  ]) {
+    testWidgets('respons tertunda $scenario mempertahankan jawaban untuk retry HTTP', (t) async {
+      setPhoneSize(t);
+      final gate = Completer<http.Response>();
+      final requests = <Map<String, dynamic>>[];
+      final api = scriptedHttpApi((sent) {
+        expect(sent.url.path, '/v1/compose');
+        final request = jsonDecode(sent.body) as Map<String, dynamic>;
+        requests.add(request);
+        final requestId = request['requestId'] as String;
+        return switch (requests.length) {
+          1 => jsonHttpResponse({
+            'schemaVersion': 1,
+            'requestId': requestId,
+            'purposeResolved': 'learning',
+            'kind': 'question',
+            'question': {'id': 'q1', 'field': 'level', 'text': 'Sejauh mana kamu memahami materi?', 'options': ['Pemula']},
+          }),
+          2 => gate.future,
+          _ => resultResponse(requestId),
+        };
+      });
+      final services = await testServices(api, prefs: {'notice_version': 1});
+      await t.pumpWidget(testApp(services));
+      await settle(t);
+      await t.enterText(find.byType(TextField), 'Latihan graf');
+      await t.tap(find.text('Lanjut'));
+      await settle(t);
+      await t.tap(find.text('Pemula'));
+      await settle(t);
+      await t.tap(find.text('Buat sekarang'));
+      await settle(t);
 
-    api.responder = result;
-    await t.tap(find.text('Coba lagi'));
-    await settle(t);
-    expect(find.text('Siap digunakan'), findsOneWidget);
-    expect(api.requests.last.requestId, isNot(failedId));
-    expect((await services.sessions.list()).single.turns.single.answer, 'A');
-  });
+      expect(find.text('Menyusun prompt'), findsOneWidget);
+      expect(requests, hasLength(2));
+      final failed = requests.last;
+      final pending = (await services.sessions.list()).single;
+      expect(pending.pendingAction?.intent, ComposeIntent.finalize);
+      expect(pending.pendingAction?.activeAnswer, 'Pemula');
+      expect(pending.turns, isEmpty);
+
+      gate.complete(failure(failed['requestId'] as String));
+      await settle(t);
+      expect(find.text(title), findsOneWidget);
+      expect((await services.sessions.list()).single.pendingAction?.activeAnswer, 'Pemula');
+
+      await t.tap(find.text('Coba lagi'));
+      await settle(t);
+      expect(find.text('Siap digunakan'), findsOneWidget);
+      expect(requests, hasLength(3));
+      final retried = requests.last;
+      expect(retried['requestId'], isNot(failed['requestId']));
+      expect({...retried}..remove('requestId'), {...failed}..remove('requestId'));
+      final saved = (await services.sessions.list()).single;
+      expect(saved.pendingAction, isNull);
+      expect(saved.turns.single.answer, 'Pemula');
+    });
+  }
 
   testWidgets('hasil perlu dilengkapi menampilkan isian dan status berubah setelah diedit', (t) async {
     setPhoneSize(t);
