@@ -375,6 +375,16 @@ void main() {
     expect(c.session!.needsInput, isFalse);
     final reloaded = await repo.get(c.session!.id);
     expect(reloaded!.currentPrompt, 'Ringkas:\nIni teksnya');
+
+    const edited = '[[TOPIK_BARU]] + [[TEKS_SUMBER]] + [[TOPIK_BARU]]';
+    await c.updateEditedPrompt(edited);
+    expect(c.session!.needsInput, isTrue);
+    final visible = c.session!.generatedResult!.visibleUnresolved(edited);
+    expect(visible.map((u) => u.placeholder), ['[[TOPIK_BARU]]', '[[TEKS_SUMBER]]']);
+    expect(visible.last.label, 'Teks');
+
+    await c.updateEditedPrompt('  \n');
+    expect((await repo.get(c.session!.id))!.needsInput, isTrue);
   });
 
 }
