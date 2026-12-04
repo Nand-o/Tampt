@@ -192,8 +192,9 @@ void main() {
         final api = _httpApi((sent) async {
           expect(sent.url.path, '/v1/reports');
           expect(jsonDecode(sent.body), request);
-          if (++calls == 1)
+          if (++calls == 1) {
             throw TimeoutException('respons laporan uji terlambat');
+          }
           return _jsonResponse(expected);
         });
 
