@@ -4,13 +4,13 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tampt/core/theme/tampt_theme.dart';
 import 'package:tampt/data/api/compose_api.dart';
 import 'package:tampt/data/models.dart';
 import 'package:tampt/features/session/status_views.dart';
 
+import 'support/fakes.dart';
 import 'support/test_app.dart';
 
 Map<String, dynamic> _object(Object? value) =>
@@ -41,23 +41,6 @@ ComposeRequest _composeRequest(Map<String, dynamic> wire) => ComposeRequest(
       answer: turn['answer'] as String?,
     );
   }).toList(),
-);
-
-HttpComposeApi _httpApi(Future<http.Response> Function(http.Request) handler) =>
-    HttpComposeApi(
-      baseUrl: 'http://tampt.test',
-      installId: 'install-fixture',
-      client: MockClient(handler),
-    );
-
-http.Response _jsonResponse(
-  Map<String, dynamic> data, {
-  int status = 200,
-  Map<String, String>? headers,
-}) => http.Response(
-  jsonEncode(data),
-  status,
-  headers: {'content-type': 'application/json; charset=utf-8', ...?headers},
 );
 
 Future<ApiException> _failureOf(Future<ComposeResponse> request) async {
@@ -110,17 +93,20 @@ void main() {
   test('timeout Flutter memberi waktu backend mengembalikan MODEL_TIMEOUT', () {
     final timeouts = _object(compose['timeouts']);
     expect(HttpComposeApi.timeout.inSeconds, timeouts['clientSeconds']);
-    expect(HttpComposeApi.timeout.inSeconds, greaterThan(timeouts['geminiSeconds']));
+    expect(
+      HttpComposeApi.timeout.inSeconds,
+      greaterThan(timeouts['geminiSeconds']),
+    );
   });
 
   for (final sample in _cases(compose, 'success')) {
     test('kontrak compose ${sample['name']}', () async {
       final request = _object(sample['request']);
       final expected = _object(sample['response']);
-      final api = _httpApi((sent) async {
+      final api = scriptedHttpApi((sent) async {
         expect(sent.url.path, '/v1/compose');
         expect(jsonDecode(sent.body), request);
-        return _jsonResponse(expected, status: sample['status'] as int);
+        return jsonHttpResponse(expected, status: sample['status'] as int);
       });
 
       final response = await api.compose(_composeRequest(request));
@@ -139,8 +125,8 @@ void main() {
       final expected = _object(sample['response']);
       final details = _object(expected['error']);
       final headers = (sample['headers'] as Map?)?.cast<String, String>();
-      final api = _httpApi(
-        (_) async => _jsonResponse(
+      final api = scriptedHttpApi(
+        (_) async => jsonHttpResponse(
           expected,
           status: sample['status'] as int,
           headers: headers,
@@ -159,7 +145,7 @@ void main() {
 
   for (final sample in _cases(compose, 'clientErrors')) {
     testWidgets('kontrak kegagalan klien ${sample['code']}', (tester) async {
-      final api = _httpApi(
+      final api = scriptedHttpApi(
         (_) async => switch (sample['code']) {
           'OFFLINE' => throw http.ClientException('koneksi uji terputus'),
           'CLIENT_TIMEOUT' => throw TimeoutException('timeout uji'),
@@ -189,13 +175,13 @@ void main() {
         final request = _object(sample['request']);
         final expected = _object(sample['response']);
         var calls = 0;
-        final api = _httpApi((sent) async {
+        final api = scriptedHttpApi((sent) async {
           expect(sent.url.path, '/v1/reports');
           expect(jsonDecode(sent.body), request);
           if (++calls == 1) {
             throw TimeoutException('respons laporan uji terlambat');
           }
-          return _jsonResponse(expected);
+          return jsonHttpResponse(expected);
         });
 
         await expectLater(
@@ -221,7 +207,7 @@ void main() {
     {'schemaVersion': 1, 'reportId': ' '},
   ]) {
     test('tolak respons laporan cacat $malformed', () async {
-      final api = _httpApi((_) async => _jsonResponse(malformed));
+      final api = scriptedHttpApi((_) => jsonHttpResponse(malformed));
       final request = _object(_cases(reports, 'cases').first['request']);
       await expectLater(
         _sendReport(api, request),
