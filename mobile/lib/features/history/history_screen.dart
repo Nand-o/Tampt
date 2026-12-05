@@ -238,9 +238,10 @@ class _ScreenHeader extends StatelessWidget {
 }
 
 class ScreenHeader extends StatelessWidget {
-  const ScreenHeader({super.key, required this.title, this.subtitle});
+  const ScreenHeader({super.key, required this.title, this.subtitle, this.backEnabled = true});
   final String title;
   final String? subtitle;
+  final bool backEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -251,7 +252,7 @@ class ScreenHeader extends StatelessWidget {
         IconButton(
           tooltip: 'Kembali',
           icon: Icon(Symbols.arrow_back_rounded, color: c.textPrimary),
-          onPressed: () => context.canPop() ? context.pop() : context.go('/'),
+          onPressed: backEnabled ? () => context.canPop() ? context.pop() : context.go('/') : null,
         ),
         const SizedBox(width: 4),
         Expanded(
