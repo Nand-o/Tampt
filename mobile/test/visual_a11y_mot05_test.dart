@@ -433,5 +433,45 @@ void main() {
       await _pumpFrames(t, 6);
       expect(t.takeException(), isNull, reason: 'RES-03 keyboard');
     });
+
+    testWidgets('regresi F-21: 360×640 dengan status bar + Gboard 310 dp menyusutkan header CL-01/RES-03 tanpa overflow',
+        (t) async {
+      setPhoneSize(t, width: 360, height: 640);
+      t.view.padding = const FakeViewPadding(top: 56); // 28 dp status bar (dpr=2)
+      t.view.viewPadding = const FakeViewPadding(top: 56);
+      t.view.viewInsets = const FakeViewPadding(bottom: 620); // 310 dp Gboard + toolbar (dpr=2)
+      addTearDown(t.view.resetPadding);
+      addTearDown(t.view.resetViewPadding);
+      addTearDown(t.view.resetViewInsets);
+
+      final api = ScriptedApi((r) => r.turns.isEmpty
+          ? question(r, options: const ['Penjelasan konsep dasar', 'Latihan soal'])
+          : result(r, prompt: 'Tujuan\nSiapkan latihan SQL dasar.'));
+      await t.pumpWidget(testApp(await testServices(api, prefs: {'notice_version': 1})));
+      await _pumpFrames(t, 6);
+      expect(t.takeException(), isNull, reason: 'HOM-02 310 dp IME');
+
+      await t.enterText(find.byType(TextField).first, 'Bantu aku belajar JOIN');
+      await t.tap(find.widgetWithText(PrimaryButton, 'Lanjut'));
+      await _pumpFrames(t, 12);
+      expect(t.takeException(), isNull, reason: 'CL-01 310 dp IME');
+      expect(find.byType(ProgressCapsules), findsNothing, reason: 'SessionBand CL-01 harus ringkas saat IME terbuka');
+
+      await t.ensureVisible(find.text('Penjelasan konsep dasar'));
+      await t.pump();
+      await t.tap(find.text('Penjelasan konsep dasar'));
+      await _pumpFrames(t, 4);
+      await t.tap(find.widgetWithText(PrimaryButton, 'Lanjut'));
+      await _pumpFrames(t, 12);
+      await t.tap(find.text('Edit'));
+      await _pumpFrames(t, 6);
+      expect(t.takeException(), isNull, reason: 'RES-03 310 dp IME bebas overflow');
+      expect(find.byType(TitikSusun), findsNothing, reason: 'SessionBand RES-03 harus ringkas saat IME terbuka');
+      expect(find.text('1 hal yang diperjelas'), findsNothing, reason: 'RefinementRow disembunyikan saat IME terbuka');
+
+      final selesaiRect = t.getRect(find.text('Selesai'));
+      final salinRect = t.getRect(find.widgetWithText(PrimaryButton, 'Salin prompt'));
+      expect(selesaiRect.overlaps(salinRect), isFalse, reason: 'Tombol Selesai tidak boleh bertumpuk dengan Salin');
+    });
   });
 }

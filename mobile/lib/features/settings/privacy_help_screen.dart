@@ -106,8 +106,11 @@ class _PrivacyHelpScreenState extends State<PrivacyHelpScreen> {
       null => null,
     };
 
-    return Scaffold(
-      backgroundColor: c.surfaceCanvas,
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: c.surfaceCanvas,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.only(bottom: 24),
@@ -238,6 +241,7 @@ class _PrivacyHelpScreenState extends State<PrivacyHelpScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

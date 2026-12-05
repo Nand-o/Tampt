@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -80,6 +81,7 @@ class _SessionBodyState extends State<_SessionBody> {
     final c = context.watch<SessionController>();
     final s = c.session;
     final tc = context.tc;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     Widget body;
     if (c.loading) {
       body = const Center(child: CircularProgressIndicator(semanticsLabel: 'Memuat sesi'));
@@ -128,6 +130,7 @@ class _SessionBodyState extends State<_SessionBody> {
         controller: c,
         onBack: () => _back(context),
         onMore: () => _resultMenu(context, c),
+        keyboardOpen: keyboardOpen,
       );
     } else if (s.status == SessionStatus.clarifying && s.pendingQuestion != null) {
       body = ClarifyView(
@@ -138,6 +141,7 @@ class _SessionBodyState extends State<_SessionBody> {
         onAnswer: (answer) => _runWithNotice(() => c.answer(answer)),
         onSkip: () => _runWithNotice(c.skip),
         onFinalizeNow: () => _runWithNotice(c.finalizeNow),
+        keyboardOpen: keyboardOpen,
       );
     } else {
       body = DraftView(
@@ -147,9 +151,12 @@ class _SessionBodyState extends State<_SessionBody> {
         onEdit: () => _editIdea(context, c),
       );
     }
-    return Scaffold(
-      backgroundColor: tc.surfaceCanvas,
-      body: AnimatedSwitcher(duration: const Duration(milliseconds: 220), child: body),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: tc.surfaceCanvas,
+        body: AnimatedSwitcher(duration: const Duration(milliseconds: 220), child: body),
+      ),
     );
   }
 
