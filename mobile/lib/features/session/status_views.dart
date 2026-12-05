@@ -30,47 +30,52 @@ class _StageLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.tc;
+    final gutter = MediaQuery.sizeOf(context).width <= 360 ? 16.0 : 20.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          decoration: BoxDecoration(
-            color: c.surfaceStage,
-            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(TamptRadius.stage)),
-          ),
-          child: SafeArea(
-            bottom: false,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: StageIconButton(icon: Symbols.arrow_back_rounded, tooltip: 'Kembali', onPressed: onBack),
-                ),
-              ),
-              Padding(padding: const EdgeInsets.fromLTRB(20, 24, 20, 24), child: SizedBox(height: 144, child: dots)),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(label, style: TamptType.data.copyWith(color: c.textOnStage)),
-                    const SizedBox(height: 8),
-                    Text(message, style: TamptType.bodyDefault.copyWith(color: c.textOnStageMuted)),
-                  ]),
-                ),
-              ),
-            ]),
-          ),
-        ),
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-            child: body ?? const SizedBox.shrink(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    color: c.surfaceStage,
+                    borderRadius: const BorderRadius.vertical(bottom: Radius.circular(TamptRadius.stage)),
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: StageIconButton(icon: Symbols.arrow_back_rounded, tooltip: 'Kembali', onPressed: onBack),
+                        ),
+                      ),
+                      Padding(padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 24), child: SizedBox(height: 144, child: dots)),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 32),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(label, style: TamptType.displayStageCompact.copyWith(color: c.textOnStage)),
+                            const SizedBox(height: 8),
+                            Text(message, style: TamptType.support.copyWith(color: c.textOnStageMuted)),
+                          ]),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+                if (body != null) Padding(padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 16), child: body),
+              ],
+            ),
           ),
         ),
         if (actions != null)
-          SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 8), child: actions)),
+          SafeArea(top: false, child: Padding(padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 8), child: actions)),
       ],
     );
   }

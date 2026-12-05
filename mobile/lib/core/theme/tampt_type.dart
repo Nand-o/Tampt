@@ -20,8 +20,13 @@ abstract final class TamptType {
   /// R2-BP-360: layar ≤360 dp memakai 26/33.
   static final displayStageCompact = _t(mono, FontWeight.w500, 26, 33, -1);
   static final displayQuestion = _t(mono, FontWeight.w500, 22, 30);
+
+  /// Dipakai otomatis bila pertanyaan > 100 karakter agar tetap lega di layar HP.
+  static final displayQuestionLong = _t(sans, FontWeight.w600, 20, 28);
   static final wordmark = _t(mono, FontWeight.w600, 20, 24, -2);
-  static final data = _t(mono, FontWeight.w400, 13, 16);
+  static final data = _t(mono, FontWeight.w400, 13, 16).copyWith(
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
   static final bodyComposer = _t(sans, FontWeight.w400, 18, 26);
   static final bodyDefault = _t(sans, FontWeight.w400, 16, 24);
   static final bodyPaper = _t(sans, FontWeight.w400, 16, 26);

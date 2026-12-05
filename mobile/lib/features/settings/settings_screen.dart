@@ -166,10 +166,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Row(children: [
               const LogoMark(size: 28, onStage: false),
               const SizedBox(width: 12),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Tampt · versi 0.2', style: TamptType.data.copyWith(color: c.textSecondary)),
-                Text('Kelompok 8 · Ilmu Komputer FMIPA UNJ', style: TamptType.support.copyWith(color: c.textSecondary)),
-              ]),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Tampt · versi 0.2', style: TamptType.data.copyWith(color: c.textSecondary)),
+                  Text('Kelompok 8 · Ilmu Komputer FMIPA UNJ', style: TamptType.support.copyWith(color: c.textSecondary)),
+                ]),
+              ),
             ]),
           ),
         ]),
