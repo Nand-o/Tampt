@@ -40,10 +40,17 @@ class PlaceholderTextController extends TextEditingController {
 
 /// RES-01..06 · Hasil: kertas prompt verbatim, edit, salin, dan bagikan.
 class ResultView extends StatefulWidget {
-  const ResultView({super.key, required this.controller, required this.onBack, required this.onMore});
+  const ResultView({
+    super.key,
+    required this.controller,
+    required this.onBack,
+    required this.onMore,
+    this.keyboardOpen,
+  });
   final SessionController controller;
   final VoidCallback onBack;
   final VoidCallback onMore;
+  final bool? keyboardOpen;
 
   @override
   State<ResultView> createState() => _ResultViewState();
@@ -208,7 +215,8 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
     final empty = _text.text.trim().isEmpty;
     final ready = !empty && unresolved.isEmpty;
     final edited = _text.text != result.prompt;
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final keyboard = widget.keyboardOpen ?? (MediaQuery.viewInsetsOf(context).bottom > 0);
+    final compactEditBar = keyboard && _editing;
     final gutter = MediaQuery.sizeOf(context).width <= 360 ? 16.0 : 20.0;
 
     final meta = [
@@ -233,7 +241,7 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
             unawaited(_flushEdits());
             widget.onMore();
           },
-          bottomPadding: 14,
+          bottomPadding: keyboard ? 6 : 14,
           center: BandStatusPill(ready: ready),
           bottom: keyboard
               ? const SizedBox.shrink()
@@ -253,8 +261,7 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
                     PurposeGlyph(GlyphKind.forResolved(s.purposeResolved), size: 24),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(meta,
-                          overflow: TextOverflow.ellipsis, style: TamptType.support.copyWith(color: tc.textSecondary)),
+                      child: Text(meta, style: TamptType.support.copyWith(color: tc.textSecondary)),
                     ),
                   ]),
                   const SizedBox(height: 4),
@@ -297,37 +304,38 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
                                 ),
                         ),
                         if (empty && _editing) _EmptyPaper(onRestore: _restoreOriginal),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Material(
-                            type: MaterialType.transparency,
-                            child: InkWell(
-                              onTap: _toggleEdit,
-                              customBorder: const StadiumBorder(),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                                child: Center(
-                                  widthFactor: 1,
-                                  child: Container(
-                                    constraints: const BoxConstraints(minHeight: 44),
-                                    padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
-                                    decoration: BoxDecoration(
-                                      color: tc.surfaceSunken,
-                                      borderRadius: BorderRadius.circular(999),
+                        if (!compactEditBar)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: InkWell(
+                                onTap: _toggleEdit,
+                                customBorder: const StadiumBorder(),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                                  child: Center(
+                                    widthFactor: 1,
+                                    child: Container(
+                                      constraints: const BoxConstraints(minHeight: 44),
+                                      padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
+                                      decoration: BoxDecoration(
+                                        color: tc.surfaceSunken,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                        Icon(_editing ? Symbols.check_rounded : Symbols.edit_rounded,
+                                            size: 20, color: tc.accentStrong),
+                                        const SizedBox(width: 8),
+                                        Text(_editing ? 'Selesai' : 'Edit',
+                                            style: TamptType.labelButton.copyWith(color: tc.accentStrong)),
+                                      ]),
                                     ),
-                                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                      Icon(_editing ? Symbols.check_rounded : Symbols.edit_rounded,
-                                          size: 20, color: tc.accentStrong),
-                                      const SizedBox(width: 8),
-                                      Text(_editing ? 'Selesai' : 'Edit',
-                                          style: TamptType.labelButton.copyWith(color: tc.accentStrong)),
-                                    ]),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -339,8 +347,12 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
         SafeArea(
           top: false,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 8),
+            padding: EdgeInsets.fromLTRB(gutter, compactEditBar ? 6 : 12, gutter, 8),
             child: Row(children: [
+              if (compactEditBar) ...[
+                SubtleTextButton(label: 'Selesai', color: tc.accentStrong, onPressed: _toggleEdit),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: PrimaryButton(
                   label: _copied ? 'Prompt disalin' : 'Salin prompt',
@@ -348,13 +360,15 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
                   onPressed: empty ? null : _copy,
                 ),
               ),
-              const SizedBox(width: 12),
-              SunkenIconButton(
-                icon: Symbols.share_rounded,
-                tooltip: 'Bagikan',
-                semanticsLabel: 'Bagikan prompt',
-                onPressed: empty ? null : _share,
-              ),
+              if (!compactEditBar) ...[
+                const SizedBox(width: 12),
+                SunkenIconButton(
+                  icon: Symbols.share_rounded,
+                  tooltip: 'Bagikan',
+                  semanticsLabel: 'Bagikan prompt',
+                  onPressed: empty ? null : _share,
+                ),
+              ],
             ]),
           ),
         ),

@@ -68,7 +68,7 @@ class BandStatusText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Text(text, style: TamptType.data.copyWith(color: context.tc.textOnStageMuted), overflow: TextOverflow.ellipsis);
+      Text(text, textAlign: TextAlign.center, style: TamptType.data.copyWith(color: context.tc.textOnStageMuted));
 }
 
 /// Pil status hasil di band: Siap digunakan / Perlu dilengkapi.
@@ -94,7 +94,6 @@ class BandStatusPill extends StatelessWidget {
           Flexible(
             child: Text(
               ready ? 'Siap digunakan' : 'Perlu dilengkapi',
-              overflow: TextOverflow.ellipsis,
               style: TamptType.labelButton.copyWith(color: ready ? c.textOnStage : c.feedbackAttentionOnStage),
             ),
           ),

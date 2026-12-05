@@ -24,6 +24,7 @@ class ClarifyView extends StatefulWidget {
     this.onAnswer,
     this.onSkip,
     this.onFinalizeNow,
+    this.keyboardOpen,
   });
 
   final SessionController controller;
@@ -33,6 +34,7 @@ class ClarifyView extends StatefulWidget {
   final ValueChanged<String>? onAnswer;
   final VoidCallback? onSkip;
   final VoidCallback? onFinalizeNow;
+  final bool? keyboardOpen;
 
   @override
   State<ClarifyView> createState() => _ClarifyViewState();
@@ -103,7 +105,7 @@ class _ClarifyViewState extends State<ClarifyView> {
       for (final t in s.turns)
         if (t.outcome == TurnOutcome.skipped) t.position,
     };
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final keyboard = widget.keyboardOpen ?? (MediaQuery.viewInsetsOf(context).bottom > 0);
     final gutter = MediaQuery.sizeOf(context).width <= 360 ? 16.0 : 20.0;
     final answer = _answer;
     final canContinue = isValidAnswer(answer) && !c.busy;
@@ -115,6 +117,7 @@ class _ClarifyViewState extends State<ClarifyView> {
         SessionBand(
           onBack: widget.onBack,
           onMore: widget.onMore,
+          bottomPadding: keyboard ? 8 : 20,
           center: BandStatusText(
             overLimit ? 'Pertanyaan $position · batas ${s.depth.label} tercapai' : 'Pertanyaan $position · hingga $limit',
           ),

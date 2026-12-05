@@ -198,7 +198,7 @@ class StagePill extends StatelessWidget {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     if (icon != null) ...[Icon(icon, size: 18, color: fg), const SizedBox(width: 6)],
                     Flexible(
-                      child: Text(label, overflow: TextOverflow.ellipsis, style: TamptType.support.copyWith(color: fg)),
+                      child: Text(label, textAlign: TextAlign.center, style: TamptType.support.copyWith(color: fg)),
                     ),
                   ]),
                 ),
