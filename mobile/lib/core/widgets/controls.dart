@@ -180,6 +180,7 @@ class ChoiceSlab extends StatelessWidget {
     this.subtitle,
     this.leading,
     this.leadingIcon,
+    this.leadingSpacing = 12,
     this.selected = false,
     this.onTap,
     this.destructive = false,
@@ -189,6 +190,7 @@ class ChoiceSlab extends StatelessWidget {
   final String? subtitle;
   final Widget? leading;
   final IconData? leadingIcon;
+  final double leadingSpacing;
   final bool selected;
   final VoidCallback? onTap;
   final bool destructive;
@@ -230,7 +232,7 @@ class ChoiceSlab extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
               child: Row(children: [
-                if (lead != null) ...[lead, const SizedBox(width: 12)],
+                if (lead != null) ...[lead, SizedBox(width: leadingSpacing)],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

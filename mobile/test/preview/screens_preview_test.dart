@@ -94,6 +94,45 @@ void main() {
       await shot(t, 'res02_$suffix');
     });
 
+    testWidgets('REV-01/02 $suffix', (t) async {
+      setPhoneSize(t);
+      t.view.padding = const FakeViewPadding(top: 88, bottom: 44);
+      final services = await testServices(ScriptedApi(result), prefs: prefs);
+      const idea = 'Bantu aku belajar JOIN buat kuis.';
+      final now = DateTime(2026, 12, 5);
+      await services.sessions.save(Session(
+        id: 'preview-revisi', initialInput: idea, purpose: Purpose.learning, depth: Depth.balanced,
+        status: SessionStatus.completed, revision: 0, createdAt: now, updatedAt: now,
+        generatedResult: const ComposeResult(prompt: prompt, readiness: Readiness.ready),
+        turns: const [
+          Turn(position: 1, questionId: 'q1', field: 'level', question: 'Sejauh mana kamu sudah mengenal SQL?',
+              outcome: TurnOutcome.answered, answer: 'Pemula, baru paham SELECT dan WHERE.'),
+          Turn(position: 2, questionId: 'q2', field: 'format', question: 'Kamu mau belajar lewat bentuk apa?',
+              outcome: TurnOutcome.answered, answer: 'Latihan soal dan pembahasan',
+              options: ['Penjelasan konsep dasar', 'Latihan soal dan pembahasan', 'Ringkasan poin cepat']),
+          Turn(position: 3, questionId: 'q3', field: 'scope', question: 'Ada topik khusus yang mau dihindari?',
+              outcome: TurnOutcome.skipped),
+        ],
+      ), allowCreate: true);
+      await t.pumpWidget(testApp(services));
+      await frames(t);
+      await t.tap(find.text('Riwayat'));
+      await frames(t);
+      await t.tap(find.text(idea));
+      await frames(t);
+      await t.tap(find.byTooltip('Opsi sesi'));
+      await frames(t);
+      await t.tap(find.text('Perbaiki konteks'));
+      await frames(t);
+      await shot(t, 'rev01_$suffix');
+      await t.tap(find.bySemanticsLabel('Ubah jawaban ke-2'));
+      await frames(t);
+      await t.tap(find.text('Penjelasan konsep dasar'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await frames(t);
+      await shot(t, 'rev02_$suffix');
+    });
+
     testWidgets('HIS/SET/ERR $suffix', (t) async {
       setPhoneSize(t);
       var fail = false;

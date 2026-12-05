@@ -309,26 +309,45 @@ void main() {
 
   test('respons yang datang setelah revisi tidak mengisi cabang baru', () async {
     await startBalanced();
+    await c.answer('Ringkasan');
     final sent = Completer<ComposeRequest>();
     final gate = Completer<ComposeResponse>();
     api.responder = (request) {
       sent.complete(request);
       return gate.future;
     };
-    final pending = c.answer('A');
+    final pending = c.answer('Jawaban yang akan dibuang');
     final oldRequest = await sent.future;
     final s = c.session!;
-    await repo.save(s.copyWith(revision: s.revision + 5, pendingAction: null));
     await c.load(s.id);
+    expect(await c.reviseAnswer(1, 'Latihan'), isTrue);
     api.responder = untilLimit;
-    await c.answer('Jawaban di revisi baru');
+    await c.resume();
     gate.complete(result(oldRequest));
     await pending;
-    expect(c.session!.revision, s.revision + 5);
+    expect(c.session!.revision, s.revision + 1);
     expect(c.session!.status, SessionStatus.clarifying);
-    expect(c.session!.turns.single.answer, 'Jawaban di revisi baru');
-    expect((await repo.get(s.id))!.turns.single.answer, 'Jawaban di revisi baru');
+    expect(c.session!.turns.single.answer, 'Latihan');
+    expect((await repo.get(s.id))!.turns.single.answer, 'Latihan');
     expect(c.error, isNull);
+  });
+
+  test('revisi yang gagal disimpan mempertahankan cabang semula dan bisa dicoba ulang', () async {
+    final store = _ControlledSessionStore();
+    final controller = SessionController(repository: store, api: api);
+    addTearDown(controller.dispose);
+    await controller.start(input: 'Latihan graf', purpose: Purpose.learning, depth: Depth.balanced);
+    await controller.answer('Ringkasan');
+    final before = controller.session!;
+    store.failSave = true;
+    expect(await controller.reviseAnswer(1, 'Latihan'), isFalse);
+    expect(controller.session, same(before));
+    expect(await store.get(before.id), same(before));
+
+    store.failSave = false;
+    expect(await controller.reviseAnswer(1, 'Latihan'), isTrue);
+    expect(controller.session!.turns.single.answer, 'Latihan');
+    expect(api.requests, hasLength(2));
   });
 
   test('revisi input awal menghapus seluruh turn', () async {

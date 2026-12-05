@@ -1,4 +1,3 @@
-import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config.dart';
@@ -8,6 +7,7 @@ import '../../core/theme/tampt_type.dart';
 import '../../core/widgets/brand.dart';
 import '../../core/widgets/controls.dart';
 import '../../core/widgets/titik_susun.dart';
+import 'session_answer.dart';
 import 'session_band.dart';
 import 'session_controller.dart';
 
@@ -31,7 +31,6 @@ class ClarifyView extends StatefulWidget {
 }
 
 class _ClarifyViewState extends State<ClarifyView> {
-  static const _answerSeparator = ' — ';
   final _note = TextEditingController();
   final _noteFocus = FocusNode();
   String? _selected;
@@ -56,29 +55,14 @@ class _ClarifyViewState extends State<ClarifyView> {
     final q = c.session?.pendingQuestion;
     if (q == null || q.id == _questionId) return;
     _questionId = q.id;
-    final draft = c.session?.draftAnswer ?? '';
-    _selected = null;
-    var note = draft;
-    for (final o in q.options) {
-      final prefix = '$o$_answerSeparator';
-      if (draft == o || draft.startsWith(prefix)) {
-        _selected = o;
-        note = draft == o ? '' : draft.substring(prefix.length);
-        break;
-      }
-    }
+    final parts = splitAnswer(c.session?.draftAnswer ?? '', q.options);
+    _selected = parts.option;
     _note.removeListener(_persist);
-    _note.text = note;
+    _note.text = parts.note;
     _note.addListener(_persist);
   }
 
-  String get _answer {
-    final note = _note.text.trim();
-    if (note.isEmpty) return _selected ?? '';
-    return '$_answerPrefix$note';
-  }
-
-  String get _answerPrefix => _selected == null ? '' : '$_selected$_answerSeparator';
+  String get _answer => combineAnswer(_selected, _note.text);
 
   void _persist() {
     setState(() {});
@@ -90,20 +74,6 @@ class _ClarifyViewState extends State<ClarifyView> {
     _note.dispose();
     _noteFocus.dispose();
     super.dispose();
-  }
-
-  IconData? _iconFor(String option) {
-    final o = option.toLowerCase();
-    if (o.contains('latihan') || o.contains('soal') || o.contains('kuis')) return Symbols.quiz_rounded;
-    if (o.contains('ringkas') || o.contains('poin')) return Symbols.format_list_bulleted_rounded;
-    if (o.contains('konsep') || o.contains('penjelasan') || o.contains('jelaskan')) return Symbols.menu_book_rounded;
-    if (o.contains('whatsapp') || o.contains('pesan') || o.contains('grup')) return Symbols.chat_rounded;
-    if (o.contains('email') || o.contains('surat')) return Symbols.mail_rounded;
-    if (o.contains('flutter') || o.contains('python') || o.contains('java') || o.contains('kode')) {
-      return Symbols.code_rounded;
-    }
-    if (o.contains('formal') || o.contains('santai') || o.contains('ramah')) return Symbols.record_voice_over_rounded;
-    return null;
   }
 
   @override
@@ -118,7 +88,7 @@ class _ClarifyViewState extends State<ClarifyView> {
     final answer = _answer;
     final canContinue = isValidAnswer(answer) && !c.busy;
     final canFinalize = !c.busy && (answer.isEmpty || canContinue);
-    final noteLimit = AppConfig.maxAnswerChars - countChars(_answerPrefix);
+    final noteLimit = answerNoteLimit(_selected);
 
     return Column(
       children: [
@@ -182,7 +152,7 @@ class _ClarifyViewState extends State<ClarifyView> {
               for (final o in q.options) ...[
                 ChoiceSlab(
                   label: o,
-                  leadingIcon: _iconFor(o),
+                  leadingIcon: answerOptionIcon(o),
                   selected: _selected == o,
                   onTap: () {
                     setState(() => _selected = _selected == o ? null : o);
@@ -193,10 +163,10 @@ class _ClarifyViewState extends State<ClarifyView> {
               ],
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: _AnswerField(
+                child: AnswerField(
                   controller: _note,
                   focus: _noteFocus,
-                  hint: q.options.isEmpty ? 'Tulis jawabanmu' : (_selected != null ? 'Tambah catatan (opsional)' : 'Atau tulis jawabanmu sendiri'),
+                  hint: answerNoteHint(q.options, _selected),
                   noteLimit: noteLimit,
                   tooLong: countChars(answer) > AppConfig.maxAnswerChars,
                 ),
@@ -224,77 +194,5 @@ class _ClarifyViewState extends State<ClarifyView> {
         ),
       ],
     );
-  }
-}
-
-/// Input/Answer: field jawaban bebas (surface/sunken, border/control, counter data).
-class _AnswerField extends StatelessWidget {
-  const _AnswerField({
-    required this.controller,
-    required this.focus,
-    required this.hint,
-    required this.noteLimit,
-    required this.tooLong,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focus;
-  final String hint;
-  final int noteLimit;
-  final bool tooLong;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.tc;
-    final border = tooLong ? c.feedbackError : c.borderControl;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Container(
-        constraints: const BoxConstraints(minHeight: 58),
-        padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
-        decoration: BoxDecoration(
-          color: c.surfaceSunken,
-          borderRadius: BorderRadius.circular(TamptRadius.slab),
-          border: Border.all(color: border, width: tooLong ? 1.5 : 1),
-        ),
-        child: Row(children: [
-          Expanded(
-            child: TextField(
-              controller: controller,
-              focusNode: focus,
-              minLines: 1,
-              maxLines: 5,
-              textCapitalization: TextCapitalization.sentences,
-              style: TamptType.bodyDefault.copyWith(color: c.textPrimary),
-              decoration: InputDecoration.collapsed(
-                hintText: hint,
-                hintStyle: TamptType.bodyDefault.copyWith(color: c.textSecondary),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: focus.requestFocus,
-            child: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(color: c.surfaceRaised, shape: BoxShape.circle),
-              child: Icon(Symbols.edit_rounded, size: 18, color: c.textSecondary),
-            ),
-          ),
-        ]),
-      ),
-      const SizedBox(height: 6),
-      Row(children: [
-        if (tooLong)
-          Expanded(
-            child: Text('Maksimal $noteLimit karakter.',
-                style: TamptType.support.copyWith(color: c.feedbackError)),
-          )
-        else
-          const Spacer(),
-        Text('${countChars(controller.text.trim())}/$noteLimit',
-            style: TamptType.data.copyWith(color: tooLong ? c.feedbackError : c.textTertiary)),
-      ]),
-    ]);
   }
 }
