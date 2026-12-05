@@ -5,8 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.providers.base import ProviderBlocked, ProviderUnavailable
+from app.errors import ApiError
+from app.providers.base import ProviderBlocked, ProviderTimeout, ProviderUnavailable
 from app.providers.gemini import GeminiProvider, response_schema, user_payload
+from app.rules import build_response
 from app.schemas import ComposeRequest
 from conftest import body, skipped
 
@@ -63,14 +65,33 @@ def test_blocked_prompt():
         provider_with(FakeModels(make_resp({}, block="SAFETY"))).compose(REQ, True)
 
 
-def test_safety_finish_blocked():
+@pytest.mark.parametrize("finish", ["FinishReason.SAFETY", "FinishReason.SPII", "RECITATION"])
+def test_safety_finish_blocked(finish):
     with pytest.raises(ProviderBlocked):
-        provider_with(FakeModels(make_resp({}, finish="FinishReason.SAFETY"))).compose(REQ, True)
+        provider_with(FakeModels(make_resp({}, finish=finish))).compose(REQ, True)
 
 
 def test_truncated_output_yields_invalid_draft():
     d = provider_with(FakeModels(make_resp(text='{"kind": "res', finish="MAX_TOKENS"))).compose(REQ, True)
     assert d.result is None
+
+
+@pytest.mark.parametrize("finish,data", [
+    ("STOP", {"kind": "lain"}),
+    ("STOP", {"kind": "result", "question": {"field": "level"}}),
+    ("CONTINUATION", {"kind": "result"}),
+])
+def test_invalid_gemini_envelope_yields_model_error(finish, data):
+    payload = {"purposeResolved": "learning", "result": {"prompt": "Latihan graf.", "readiness": "ready"}, **data}
+    draft = provider_with(FakeModels(make_resp(payload, finish=finish))).compose(REQ, True)
+    with pytest.raises(ApiError) as raised:
+        build_response(REQ, draft)
+    assert raised.value.code == "MODEL_INVALID_OUTPUT"
+
+
+def test_transport_timeout_maps_timeout():
+    with pytest.raises(ProviderTimeout):
+        provider_with(FakeModels(exc=TimeoutError("uji timeout"))).compose(REQ, True)
 
 
 def test_transport_error_maps_unavailable():

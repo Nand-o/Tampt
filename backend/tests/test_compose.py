@@ -1,14 +1,20 @@
 import asyncio
 import json
 import time
+from datetime import datetime, timezone
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.config import Settings
 from app.main import create_app
+from app.providers import fake
 from app.providers.base import Draft
-from conftest import INSTALL, SlowFakeProvider, answered, body, skipped
+from app.quota import QuotaStore
+from app.schemas import MAX_REQUEST_BYTES, ComposeRequest, ComposeResponse, ErrorResponse
+from conftest import INSTALL, SlowFakeProvider, answered, body, load_contract, skipped
+
+CONTRACT = load_contract("compose")
 
 
 def post(client, payload, headers=INSTALL):
@@ -17,6 +23,46 @@ def post(client, payload, headers=INSTALL):
 
 def test_healthz(client):
     assert client.get("/healthz").json() == {"status": "ok"}
+
+
+def test_default_gemini_timeout_matches_contract(monkeypatch):
+    monkeypatch.delenv("GEMINI_TIMEOUT_SECONDS", raising=False)
+    timeouts = CONTRACT["timeouts"]
+    assert Settings.from_env().gemini_timeout_seconds == timeouts["geminiSeconds"]
+    assert timeouts["geminiSeconds"] < timeouts["clientSeconds"]
+
+
+@pytest.mark.parametrize("case", CONTRACT["success"], ids=lambda case: case["name"])
+def test_compose_success_contract(client, case):
+    request = ComposeRequest.model_validate(case["request"])
+    assert request.model_dump(mode="json") == case["request"]
+    expected = ComposeResponse.model_validate(case["response"])
+    response = post(client, case["request"])
+    assert response.status_code == case["status"]
+    assert response.json() == expected.model_dump(mode="json", exclude_none=True) == case["response"]
+
+
+@pytest.mark.parametrize("case", CONTRACT["errors"], ids=lambda case: case["name"])
+def test_compose_error_contract(make_client, case):
+    name = case["name"]
+    quota = QuotaStore(120, 1, clock=lambda: datetime(2026, 12, 3, 23, 58, 30, tzinfo=timezone.utc))
+    if name == "RATE_LIMITED":
+        quota.reserve(INSTALL["X-Install-Id"])
+    payload = case["request"]
+    if name == "PAYLOAD_TOO_LARGE":
+        payload = {**payload, "initialInput": "x" * (MAX_REQUEST_BYTES + 1)}
+
+    with make_client(
+        quota=quota, generation_enabled=name != "GENERATION_DISABLED",
+        app_key="kunci-tiruan" if name == "APP_CHECK_REQUIRED" else "",
+    ) as client:
+        response = post(client, payload)
+
+    expected = ErrorResponse.model_validate(case["response"])
+    assert response.status_code == case["status"]
+    assert response.json() == expected.model_dump(mode="json") == case["response"]
+    for header, value in case.get("headers", {}).items():
+        assert response.headers[header] == value
 
 
 def test_healthz_responds_during_slow_compose():
@@ -216,6 +262,24 @@ def test_auto_routing(client, text, expected):
 
 # ---------- Kegagalan ----------
 
+@pytest.mark.parametrize("intent,kind", [("next", "question"), ("finalize", "result")])
+def test_slow_fake_delays_without_changing_response(client, monkeypatch, intent, kind):
+    pauses = []
+    monkeypatch.setattr(fake, "sleep", pauses.append, raising=False)
+    # Input ini tetap perlu klarifikasi walau marker menjadikannya 28 kata.
+    idea = "Buat latihan " + "graf " * 25
+    plain = body(idea, intent=intent)
+    normal = post(client, plain)
+    assert normal.status_code == 200
+    assert normal.json()["kind"] == kind
+    assert pauses == []
+
+    delayed = post(client, {**plain, "initialInput": f"{idea}#fake-slow"})
+    assert delayed.status_code == 200
+    assert delayed.json() == normal.json()
+    assert pauses == [8]
+
+
 @pytest.mark.parametrize(
     "tag,status,code",
     [
@@ -270,6 +334,13 @@ def test_fenced_prompt_rejected(make_client):
     stub = StubProvider(Draft(kind="result", result={
         "prompt": "```\nhalo\n```", "readiness": "ready", "unresolved": [], "refinements": []}))
     assert post(make_client(stub), body()).status_code == 502
+
+
+def test_blank_prompt_rejected(make_client):
+    stub = StubProvider(Draft(kind="result", result={"prompt": " \n\t", "readiness": "ready"}))
+    response = post(make_client(stub), body(intent="finalize"))
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "MODEL_INVALID_OUTPUT"
 
 
 def test_explicit_purpose_overrides_model(make_client):

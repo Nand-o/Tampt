@@ -1,6 +1,8 @@
+import json
 import time
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,10 +11,14 @@ from app.config import Settings
 from app.main import create_app
 from app.providers.base import Draft
 from app.providers.fake import FakeProvider
-from app.quota import QuotaStore
 from app.schemas import ComposeRequest
 
 INSTALL = {"X-Install-Id": "install-test-0001"}
+CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
+
+
+def load_contract(name):
+    return json.loads((CONTRACTS / f"{name}.json").read_text(encoding="utf-8"))
 
 
 class SlowFakeProvider(FakeProvider):
@@ -47,9 +53,8 @@ def skipped(i, field):
 
 @pytest.fixture
 def make_client(tmp_path):
-    def _make(provider=None, **overrides):
+    def _make(provider=None, *, quota=None, **overrides):
         settings = Settings(reports_path=str(tmp_path / "reports.jsonl"), **overrides)
-        quota = QuotaStore(settings.daily_limit_global, settings.daily_limit_install)
         return TestClient(create_app(settings, provider or FakeProvider(), quota))
 
     return _make
