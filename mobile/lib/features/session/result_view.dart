@@ -5,6 +5,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/a11y.dart';
 import '../../core/theme/tampt_colors.dart';
 import '../../core/theme/tampt_type.dart';
 import '../../core/widgets/brand.dart';
@@ -175,6 +176,7 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
     if (!mounted || _text.text != text) return;
     HapticFeedback.lightImpact();
     setState(() => _copied = true);
+    announceOnce(context, 'Prompt disalin');
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('Prompt disalin. Tempel langsung ke AI pilihanmu.')));
@@ -207,6 +209,7 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
     final ready = !empty && unresolved.isEmpty;
     final edited = _text.text != result.prompt;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final gutter = MediaQuery.sizeOf(context).width <= 360 ? 16.0 : 20.0;
 
     final meta = [
       if (s.purpose == Purpose.auto) ...[
@@ -234,11 +237,14 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
           center: BandStatusPill(ready: ready),
           bottom: keyboard
               ? const SizedBox.shrink()
-              : const SizedBox(height: 32, child: TitikSusun(state: TitikState.tidy, seed: 88)),
+              : const SizedBox(
+                  height: 32,
+                  child: TitikSusun(state: TitikState.tidy, seed: 88, animateLanding: true),
+                ),
         ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+            padding: EdgeInsets.fromLTRB(gutter, 10, gutter, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -294,21 +300,30 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
                         Align(
                           alignment: Alignment.centerRight,
                           child: Material(
-                            color: tc.surfaceSunken,
-                            shape: const StadiumBorder(),
-                            clipBehavior: Clip.antiAlias,
+                            type: MaterialType.transparency,
                             child: InkWell(
                               onTap: _toggleEdit,
-                              child: Container(
-                                height: 44,
-                                padding: const EdgeInsets.only(left: 14, right: 16),
-                                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  Icon(_editing ? Symbols.check_rounded : Symbols.edit_rounded,
-                                      size: 20, color: tc.accentStrong),
-                                  const SizedBox(width: 8),
-                                  Text(_editing ? 'Selesai' : 'Edit',
-                                      style: TamptType.labelButton.copyWith(color: tc.accentStrong)),
-                                ]),
+                              customBorder: const StadiumBorder(),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                                child: Center(
+                                  widthFactor: 1,
+                                  child: Container(
+                                    constraints: const BoxConstraints(minHeight: 44),
+                                    padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
+                                    decoration: BoxDecoration(
+                                      color: tc.surfaceSunken,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                      Icon(_editing ? Symbols.check_rounded : Symbols.edit_rounded,
+                                          size: 20, color: tc.accentStrong),
+                                      const SizedBox(width: 8),
+                                      Text(_editing ? 'Selesai' : 'Edit',
+                                          style: TamptType.labelButton.copyWith(color: tc.accentStrong)),
+                                    ]),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -324,7 +339,7 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
         SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+            padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 8),
             child: Row(children: [
               Expanded(
                 child: PrimaryButton(
@@ -334,7 +349,12 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
                 ),
               ),
               const SizedBox(width: 12),
-              SunkenIconButton(icon: Symbols.share_rounded, tooltip: 'Bagikan', onPressed: empty ? null : _share),
+              SunkenIconButton(
+                icon: Symbols.share_rounded,
+                tooltip: 'Bagikan',
+                semanticsLabel: 'Bagikan prompt',
+                onPressed: empty ? null : _share,
+              ),
             ]),
           ),
         ),
@@ -378,20 +398,30 @@ class _UnresolvedBanner extends StatelessWidget {
             Tooltip(
               message: u.label,
               child: Material(
-                color: c.surfaceRaised.withValues(alpha: 0.6),
-                shape: StadiumBorder(side: BorderSide(color: c.feedbackAttention)),
-                clipBehavior: Clip.antiAlias,
+                type: MaterialType.transparency,
                 child: InkWell(
                   onTap: () => onTap(u.placeholder),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(u.placeholder.replaceAll('[', '').replaceAll(']', ''),
-                          semanticsLabel: 'Lengkapi ${u.label}',
-                          style: TamptType.data.copyWith(color: c.feedbackAttention)),
-                      const SizedBox(width: 6),
-                      Icon(Symbols.arrow_downward_rounded, size: 14, color: c.feedbackAttention),
-                    ]),
+                  customBorder: const StadiumBorder(),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    child: Center(
+                      widthFactor: 1,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: c.surfaceRaised.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: c.feedbackAttention),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text(u.placeholder.replaceAll('[', '').replaceAll(']', ''),
+                              semanticsLabel: 'Lengkapi ${u.label}',
+                              style: TamptType.data.copyWith(color: c.feedbackAttention)),
+                          const SizedBox(width: 6),
+                          Icon(Symbols.arrow_downward_rounded, size: 14, color: c.feedbackAttention),
+                        ]),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -421,8 +451,8 @@ class _RefinementRow extends StatelessWidget {
           child: InkWell(
             onTap: onToggle,
             borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
-              height: 40,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
               child: Row(children: [
                 AnimatedRotation(
                   turns: open ? 0.25 : 0,
@@ -430,7 +460,9 @@ class _RefinementRow extends StatelessWidget {
                   child: Icon(Symbols.chevron_right_rounded, size: 20, color: c.textSecondary),
                 ),
                 const SizedBox(width: 6),
-                Text('${items.length} hal yang diperjelas', style: TamptType.support.copyWith(color: c.textPrimary)),
+                Expanded(
+                  child: Text('${items.length} hal yang diperjelas', style: TamptType.support.copyWith(color: c.textPrimary)),
+                ),
               ]),
             ),
           ),
@@ -461,18 +493,20 @@ class _EmptyPaper extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.tc;
     return Center(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (onWrite != null) ...[
-          Icon(Symbols.draft_rounded, size: 32, color: c.textTertiary),
-          const SizedBox(height: 8),
-          Text('Kertas kosong', style: TamptType.labelButton.copyWith(color: c.textPrimary)),
-          const SizedBox(height: 4),
-        ],
-        Text('Prompt masih kosong. Tulis atau pulihkan teks dulu.',
-            textAlign: TextAlign.center, style: TamptType.support.copyWith(color: c.textSecondary)),
-        SubtleTextButton(label: 'Pulihkan hasil asli', color: c.accentStrong, onPressed: onRestore),
-        if (onWrite != null) SubtleTextButton(label: 'Tulis sendiri', onPressed: onWrite),
-      ]),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (onWrite != null) ...[
+            Icon(Symbols.draft_rounded, size: 32, color: c.textTertiary),
+            const SizedBox(height: 8),
+            Text('Kertas kosong', style: TamptType.labelButton.copyWith(color: c.textPrimary)),
+            const SizedBox(height: 4),
+          ],
+          Text('Prompt masih kosong. Tulis atau pulihkan teks dulu.',
+              textAlign: TextAlign.center, style: TamptType.support.copyWith(color: c.textSecondary)),
+          SubtleTextButton(label: 'Pulihkan hasil asli', color: c.accentStrong, onPressed: onRestore),
+          if (onWrite != null) SubtleTextButton(label: 'Tulis sendiri', onPressed: onWrite),
+        ]),
+      ),
     );
   }
 }

@@ -18,9 +18,11 @@ class PrimaryButton extends StatelessWidget {
     final c = context.tc;
     final enabled = onPressed != null && !busy;
     return Semantics(
+      container: true,
       button: true,
       enabled: enabled,
       label: label,
+      onTap: enabled ? onPressed : null,
       child: ExcludeSemantics(
         child: Material(
           color: enabled ? c.actionPrimary : c.actionPrimary.withValues(alpha: 0.38),
@@ -28,10 +30,10 @@ class PrimaryButton extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: enabled ? onPressed : null,
-            child: SizedBox(
-              height: 56,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -85,9 +87,17 @@ class SubtleTextButton extends StatelessWidget {
 
 /// Action/IconButton Sunken: lingkaran 56 dp di sebelah CTA.
 class SunkenIconButton extends StatelessWidget {
-  const SunkenIconButton({super.key, required this.icon, required this.tooltip, this.onPressed, this.size = 56});
+  const SunkenIconButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    this.semanticsLabel,
+    this.onPressed,
+    this.size = 56,
+  });
   final IconData icon;
   final String tooltip;
+  final String? semanticsLabel;
   final VoidCallback? onPressed;
   final double size;
 
@@ -96,13 +106,22 @@ class SunkenIconButton extends StatelessWidget {
     final c = context.tc;
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: c.surfaceSunken,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          child: SizedBox.square(dimension: size, child: Icon(icon, size: 22, color: c.textPrimary)),
+      child: Semantics(
+        container: true,
+        button: true,
+        enabled: onPressed != null,
+        label: semanticsLabel ?? tooltip,
+        onTap: onPressed,
+        child: ExcludeSemantics(
+          child: Material(
+            color: c.surfaceSunken,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              child: SizedBox.square(dimension: size, child: Icon(icon, size: 22, color: c.textPrimary)),
+            ),
+          ),
         ),
       ),
     );
@@ -122,20 +141,29 @@ class StageIconButton extends StatelessWidget {
     final c = context.tc;
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: filled ? c.surfaceStagePill : Colors.transparent,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          child: SizedBox.square(dimension: 48, child: Icon(icon, size: 22, color: c.textOnStage)),
+      child: Semantics(
+        container: true,
+        button: true,
+        enabled: onPressed != null,
+        label: tooltip,
+        onTap: onPressed,
+        child: ExcludeSemantics(
+          child: Material(
+            color: filled ? c.surfaceStagePill : Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              child: SizedBox.square(dimension: 48, child: Icon(icon, size: 22, color: c.textOnStage)),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-/// Action/StagePill: pil kontrol di atas stage Rimba (Riwayat, Buat sekarang).
+/// Action/StagePill: pil kontrol di atas stage Rimba (Riwayat, Buat sekarang), target sentuh ≥48 dp.
 class StagePill extends StatelessWidget {
   const StagePill({super.key, required this.label, this.icon, this.onPressed, this.semanticsLabel});
   final String label;
@@ -148,22 +176,33 @@ class StagePill extends StatelessWidget {
     final c = context.tc;
     final fg = onPressed == null ? c.textOnStage.withValues(alpha: 0.5) : c.textOnStage;
     return Semantics(
+      container: true,
       button: true,
+      enabled: onPressed != null,
       label: semanticsLabel ?? label,
+      onTap: onPressed,
       child: ExcludeSemantics(
         child: Material(
-          color: c.surfaceStagePill,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
+          type: MaterialType.transparency,
           child: InkWell(
             onTap: onPressed,
-            child: Container(
-              height: 44,
-              padding: EdgeInsets.only(left: icon == null ? 16 : 14, right: 16),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (icon != null) ...[Icon(icon, size: 18, color: fg), const SizedBox(width: 6)],
-                Text(label, style: TamptType.support.copyWith(color: fg)),
-              ]),
+            customBorder: const StadiumBorder(),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(
+                widthFactor: 1,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  padding: EdgeInsets.fromLTRB(icon == null ? 16 : 14, 10, 16, 10),
+                  decoration: BoxDecoration(color: c.surfaceStagePill, borderRadius: BorderRadius.circular(999)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (icon != null) ...[Icon(icon, size: 18, color: fg), const SizedBox(width: 6)],
+                    Flexible(
+                      child: Text(label, overflow: TextOverflow.ellipsis, style: TamptType.support.copyWith(color: fg)),
+                    ),
+                  ]),
+                ),
+              ),
             ),
           ),
         ),
@@ -214,6 +253,7 @@ class ChoiceSlab extends StatelessWidget {
       );
     }
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       child: Material(
