@@ -21,6 +21,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   int? _count;
+  bool _deleting = false;
 
   @override
   void initState() {
@@ -29,8 +30,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _loadCount() async {
-    final n = (await context.read<AppServices>().sessions.list()).length;
-    if (mounted) setState(() => _count = n);
+    try {
+      final n = (await context.read<AppServices>().sessions.list()).length;
+      if (mounted) setState(() => _count = n);
+    } catch (_) {
+      if (mounted) setState(() => _count = null);
+    }
   }
 
   static String _themeLabel(ThemeMode m) => switch (m) {
@@ -62,28 +67,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (picked != null) await settings.setThemeMode(picked);
   }
 
+  String _dataSummary({required bool hasDraft}) => [
+        if (_count != null && (_count != 0 || !hasDraft)) '$_count item',
+        if (hasDraft) '1 draf di Beranda',
+      ].join(' + ');
+
   Future<void> _deleteAll() async {
-    final n = _count ?? 0;
+    if (_deleting) return;
+    final services = context.read<AppServices>();
+    final summary = _dataSummary(hasDraft: services.settings.homeDraft.isNotEmpty);
+    final scope = _count == null ? 'Semua draf dan hasil' : summary;
     final ok = await confirmDialog(
       context,
-      title: 'Hapus semua draf dan hasil?',
-      message: 'Semua $n item di Riwayat akan dihapus dari HP ini dan tidak bisa dikembalikan. '
-          'Laporan yang sudah terkirim tidak ikut terhapus.',
+      title: 'Hapus semua draf dan hasil di HP ini?',
+      message: '$scope akan dihapus dan tidak bisa dikembalikan. '
+          'Laporan yang sudah terkirim mengikuti kebijakan privasi.',
       confirmLabel: 'Hapus semua',
       destructive: true,
     );
     if (!ok || !mounted) return;
+    setState(() => _deleting = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await context.read<AppServices>().sessions.deleteAll();
-      messenger.showSnackBar(const SnackBar(content: Text('Semua draf dan hasil dihapus dari HP ini.')));
+      await services.deleteLocalData();
+      if (mounted) {
+        messenger.showSnackBar(const SnackBar(content: Text('Semua draf dan hasil dihapus dari HP ini.')));
+      }
     } catch (_) {
-      messenger.showSnackBar(SnackBar(
-        content: const Text('Gagal menghapus data lokal.'),
-        action: SnackBarAction(label: 'Coba lagi', onPressed: _deleteAll),
-      ));
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(
+          content: const Text('Gagal menghapus data lokal.'),
+          action: SnackBarAction(label: 'Coba lagi', onPressed: _deleteAll),
+        ));
+      }
     }
-    await _loadCount();
+    if (mounted) {
+      await _loadCount();
+      if (mounted) setState(() => _deleting = false);
+    }
   }
 
   void _privacy() {
@@ -140,15 +161,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final c = context.tc;
     final settings = context.watch<SettingsStore>();
+    final hasDraft = settings.homeDraft.isNotEmpty;
+    final summary = _dataSummary(hasDraft: hasDraft);
     Widget section(String title) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
           child: Semantics(header: true, child: Text(title, style: TamptType.labelButton.copyWith(color: c.textPrimary))),
         );
-    return Scaffold(
+    final page = Scaffold(
       backgroundColor: c.surfaceCanvas,
       body: SafeArea(
         child: ListView(children: [
-          const ScreenHeader(title: 'Pengaturan'),
+          ScreenHeader(title: 'Pengaturan', backEnabled: !_deleting),
           section('Tampilan'),
           _SettingRow(
             icon: Symbols.palette_rounded,
@@ -160,9 +183,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SettingRow(
             icon: Symbols.delete_rounded,
             label: 'Hapus semua draf dan hasil',
-            value: _count == null ? null : '$_count item',
+            value: _deleting ? 'Menghapus…' : summary,
             destructive: true,
-            onTap: (_count ?? 0) == 0 ? null : _deleteAll,
+            onTap: !_deleting && (hasDraft || (_count ?? 0) > 0) ? _deleteAll : null,
           ),
           section('Privasi & bantuan'),
           _SettingRow(icon: Symbols.shield_rounded, label: 'Privasi & bantuan', onTap: _privacy),
@@ -181,6 +204,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
       ),
     );
+    return PopScope(canPop: !_deleting, child: page);
   }
 }
 
@@ -214,7 +238,13 @@ class _SettingRow extends StatelessWidget {
           ),
           const SizedBox(width: 14),
           Expanded(child: Text(label, style: TamptType.bodyDefault.copyWith(color: fg))),
-          if (value != null) Text(value!, style: TamptType.support.copyWith(color: c.textSecondary)),
+          if (value != null && value!.isNotEmpty)
+            Flexible(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text(value!, textAlign: TextAlign.end, style: TamptType.support.copyWith(color: c.textSecondary)),
+              ),
+            ),
           const SizedBox(width: 4),
           Icon(Symbols.chevron_right_rounded, color: c.textSecondary),
         ]),

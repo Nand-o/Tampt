@@ -12,13 +12,20 @@ class AppServices {
   final SessionStore sessions;
   final ComposeApi api;
 
+  Future<void> deleteLocalData() async {
+    await sessions.deleteAll();
+    // Pilihan Beranda, tema, dan persetujuan adalah preferensi. ID instalasi dipakai untuk kuota.
+    await settings.clearHomeDraft();
+  }
+
   static Future<AppServices> create() async {
+    final apiBaseUrl = AppConfig.apiBaseUrl;
     final settings = await SettingsStore.load();
     final db = await TamptDatabase.open();
     return AppServices(
       settings: settings,
       sessions: SessionRepository(db),
-      api: HttpComposeApi(baseUrl: AppConfig.apiBaseUrl, installId: settings.installId, appKey: AppConfig.appKey),
+      api: HttpComposeApi(baseUrl: apiBaseUrl, installId: settings.installId, appKey: AppConfig.appKey),
     );
   }
 }
