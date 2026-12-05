@@ -217,6 +217,7 @@ class Session {
     this.pendingAction,
     this.generatedResult,
     this.editedPrompt,
+    this.lastReportId,
     this.turns = const [],
   });
 
@@ -232,6 +233,7 @@ class Session {
   final PendingAction? pendingAction;
   final ComposeResult? generatedResult;
   final String? editedPrompt;
+  final String? lastReportId;
   final DateTime createdAt;
   final DateTime updatedAt;
   final List<Turn> turns;
@@ -258,6 +260,7 @@ class Session {
     Object? pendingAction = _keep,
     Object? generatedResult = _keep,
     Object? editedPrompt = _keep,
+    String? lastReportId,
     DateTime? updatedAt,
     List<Turn>? turns,
   }) =>
@@ -275,6 +278,7 @@ class Session {
         generatedResult:
             identical(generatedResult, _keep) ? this.generatedResult : generatedResult as ComposeResult?,
         editedPrompt: identical(editedPrompt, _keep) ? this.editedPrompt : editedPrompt as String?,
+        lastReportId: lastReportId ?? this.lastReportId,
         createdAt: createdAt,
         updatedAt: updatedAt ?? DateTime.now(),
         turns: turns ?? this.turns,

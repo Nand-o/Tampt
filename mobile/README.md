@@ -64,4 +64,6 @@ flutter test test/preview --update-goldens
 
 HOM-01..04 (termasuk validasi kosong dan batas 3.000), CFG-01/02, DATA-01, SYS-01/02, CL-01..06 (pertanyaan, opsi + catatan, batas 600, progres kapsul, ganti kedalaman, menu), REV-01..04 (tinjau jawaban, revisi jawaban atau ide, draf menunggu aksi), RES-01..05 (siap, perlu dilengkapi dengan sorotan `[[...]]`, edit, kertas kosong, disalin, bagikan), HIS-01..04, SET-01..04, serta panel gangguan ERR dasar (koneksi, kuota, ditolak, akses, model). Semua layar memakai token sehingga Light dan Dark tersedia.
 
-Belum: alur Laporkan (REP-01..04), sub-varian ERR yang lebih rinci, motion MOT-05, dan konsep P1.
+REP-01..04 tersedia dari menu pertanyaan dan hasil. Pengguna dapat meninjau metadata dan memilih untuk menyertakan teks AI asli. Setelah pengiriman berhasil, aplikasi menampilkan nomor laporan dari server dan menyimpan nomor terakhir per sesi di SQLite v2.
+
+Sub-varian ERR yang lebih rinci, motion MOT-05, dan konsep P1 masih dalam rencana.

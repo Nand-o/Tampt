@@ -12,6 +12,7 @@ import '../../core/widgets/controls.dart';
 import '../../data/models.dart';
 import '../home/home_sheets.dart';
 import 'clarify_view.dart';
+import 'report_sheet.dart';
 import 'result_view.dart';
 import 'revision_view.dart';
 import 'session_controller.dart';
@@ -150,6 +151,12 @@ class _SessionBody extends StatelessWidget {
           leadingIcon: Symbols.history_edu_rounded,
           onTap: () => Navigator.pop(ctx, 'idea'),
         ),
+        const SizedBox(height: 8),
+        ChoiceSlab(
+          label: 'Laporkan pertanyaan ini',
+          leadingIcon: Symbols.flag_rounded,
+          onTap: () => Navigator.pop(ctx, 'report'),
+        ),
       ]),
     );
     if (!context.mounted) return;
@@ -172,10 +179,13 @@ class _SessionBody extends StatelessWidget {
         }
       case 'idea':
         await _editIdea(context, c);
+      case 'report':
+        await showReportSheet(context, s);
     }
   }
 
   Future<void> _resultMenu(BuildContext context, SessionController c) async {
+    final s = c.session!;
     final action = await showTamptSheet<String>(
       context,
       title: 'Opsi hasil',
@@ -184,6 +194,12 @@ class _SessionBody extends StatelessWidget {
           label: 'Perbaiki konteks',
           leadingIcon: Symbols.history_edu_rounded,
           onTap: () => Navigator.pop(ctx, 'review'),
+        ),
+        const SizedBox(height: 8),
+        ChoiceSlab(
+          label: 'Laporkan hasil',
+          leadingIcon: Symbols.flag_rounded,
+          onTap: () => Navigator.pop(ctx, 'report'),
         ),
         const SizedBox(height: 8),
         ChoiceSlab(
@@ -199,6 +215,8 @@ class _SessionBody extends StatelessWidget {
       context.go('/');
     } else if (action == 'review') {
       await _review(context, c);
+    } else if (action == 'report') {
+      await showReportSheet(context, s);
     }
   }
 
