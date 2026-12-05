@@ -133,6 +133,35 @@ void main() {
       await shot(t, 'rev02_$suffix');
     });
 
+    testWidgets('REP-01..04 $suffix', (t) async {
+      setPhoneSize(t);
+      t.view.padding = const FakeViewPadding(top: 88, bottom: 44);
+      final api = ScriptedApi((r) => result(r, prompt: prompt))
+        ..reportReply = () => throw const ApiException(ApiFailureKind.offline, 'OFFLINE', 'Koneksi terputus.');
+      await t.pumpWidget(testApp(await testServices(api, prefs: prefs)));
+      await frames(t);
+      await t.enterText(find.byType(TextField).first, 'Bantu aku belajar JOIN buat kuis.');
+      await t.tap(find.text('Lanjut'));
+      await frames(t, 20);
+      await t.tap(find.byTooltip('Opsi sesi'));
+      await frames(t);
+      await t.tap(find.text('Laporkan hasil'));
+      await frames(t);
+      await t.tap(find.text('Tidak sesuai permintaan'));
+      await frames(t);
+      await shot(t, 'rep01_$suffix');
+      await t.tap(find.text('Lanjut'));
+      await frames(t);
+      await shot(t, 'rep02_$suffix');
+      await t.tap(find.text('Kirim laporan'));
+      await frames(t);
+      await shot(t, 'rep03_$suffix');
+      api.reportReply = () => 'RPT-2026-8419';
+      await t.tap(find.text('Coba lagi'));
+      await frames(t);
+      await shot(t, 'rep04_$suffix');
+    });
+
     testWidgets('HIS/SET/ERR $suffix', (t) async {
       setPhoneSize(t);
       var fail = false;

@@ -14,7 +14,7 @@ abstract interface class SessionStore {
   /// Mengembalikan false bila sesi sudah dihapus (respons terlambat tidak menghidupkannya lagi).
   Future<bool> save(Session s, {bool allowCreate = false});
 
-  /// Simpan kolom ringan tanpa menyentuh turn. Kunci: draft_answer, edited_prompt, depth.
+  /// Simpan kolom ringan seperti draft_answer, edited_prompt, depth, atau last_report_id.
   Future<void> patch(String id, Map<String, Object?> values);
   Future<void> delete(String id);
   Future<void> deleteAll();
@@ -48,7 +48,12 @@ class SessionRepository implements SessionStore {
     return _db.transaction((txn) async {
       final exists = (await txn.query('sessions', columns: ['id'], where: 'id = ?', whereArgs: [s.id])).isNotEmpty;
       if (!exists && !allowCreate) return false;
-      await txn.insert('sessions', _toRow(s), conflictAlgorithm: ConflictAlgorithm.replace);
+      if (exists) {
+        // Nomor laporan ditulis lewat patch dan bisa lebih baru dari snapshot sesi ini.
+        await txn.update('sessions', _toRow(s), where: 'id = ?', whereArgs: [s.id]);
+      } else {
+        await txn.insert('sessions', {..._toRow(s), 'last_report_id': s.lastReportId});
+      }
       await txn.delete('turns', where: 'session_id = ?', whereArgs: [s.id]);
       for (final t in s.turns) {
         await txn.insert('turns', {
@@ -132,6 +137,7 @@ class SessionRepository implements SessionStore {
       pendingAction: a == null ? null : PendingAction.fromJson(a),
       generatedResult: g == null ? null : ComposeResult.fromJson(g),
       editedPrompt: r['edited_prompt'] as String?,
+      lastReportId: r['last_report_id'] as String?,
       createdAt: DateTime.fromMillisecondsSinceEpoch(r['created_at'] as int),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(r['updated_at'] as int),
       turns: turns,

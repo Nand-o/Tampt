@@ -33,6 +33,7 @@ class ScriptedApi implements ComposeApi {
   Responder responder;
   final requests = <ComposeRequest>[];
   final reports = <Map<String, Object?>>[];
+  FutureOr<String> Function()? reportReply;
 
   @override
   Future<ComposeResponse> compose(ComposeRequest req) async {
@@ -55,7 +56,7 @@ class ScriptedApi implements ComposeApi {
       'reason': reason,
       'excerpt': excerpt,
     });
-    return 'rep-test';
+    return reportReply == null ? 'rep-test' : await reportReply!();
   }
 }
 
@@ -105,7 +106,10 @@ class MemorySessionStore implements SessionStore {
   @override
   Future<bool> save(Session s, {bool allowCreate = false}) async {
     if (!_items.containsKey(s.id) && !allowCreate) return false;
-    _items[s.id] = s;
+    final storedId = _items[s.id]?.lastReportId;
+    _items[s.id] = storedId == null || storedId == s.lastReportId
+        ? s
+        : s.copyWith(lastReportId: storedId, updatedAt: s.updatedAt);
     return true;
   }
 
@@ -117,6 +121,7 @@ class MemorySessionStore implements SessionStore {
     if (values.containsKey('draft_answer')) next = next.copyWith(draftAnswer: values['draft_answer'] as String?);
     if (values.containsKey('edited_prompt')) next = next.copyWith(editedPrompt: values['edited_prompt'] as String?);
     if (values.containsKey('depth')) next = next.copyWith(depth: Depth.fromWire(values['depth'] as String?));
+    if (values.containsKey('last_report_id')) next = next.copyWith(lastReportId: values['last_report_id'] as String);
     _items[id] = next;
   }
 
