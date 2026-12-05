@@ -2,6 +2,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config.dart';
+import '../../core/text_limits.dart';
 import '../../core/theme/tampt_colors.dart';
 import '../../core/theme/tampt_type.dart';
 import '../../core/widgets/brand.dart';
@@ -30,6 +31,7 @@ class ClarifyView extends StatefulWidget {
 }
 
 class _ClarifyViewState extends State<ClarifyView> {
+  static const _answerSeparator = ' — ';
   final _note = TextEditingController();
   final _noteFocus = FocusNode();
   String? _selected;
@@ -58,9 +60,10 @@ class _ClarifyViewState extends State<ClarifyView> {
     _selected = null;
     var note = draft;
     for (final o in q.options) {
-      if (draft == o || draft.startsWith('$o — ')) {
+      final prefix = '$o$_answerSeparator';
+      if (draft == o || draft.startsWith(prefix)) {
         _selected = o;
-        note = draft.length > o.length ? draft.substring(o.length + 3) : '';
+        note = draft == o ? '' : draft.substring(prefix.length);
         break;
       }
     }
@@ -71,11 +74,11 @@ class _ClarifyViewState extends State<ClarifyView> {
 
   String get _answer {
     final note = _note.text.trim();
-    if (_selected != null && note.isNotEmpty) return '$_selected — $note';
-    return _selected ?? note;
+    if (note.isEmpty) return _selected ?? '';
+    return '$_answerPrefix$note';
   }
 
-  bool get _tooLong => _note.text.length > AppConfig.maxAnswerChars;
+  String get _answerPrefix => _selected == null ? '' : '$_selected$_answerSeparator';
 
   void _persist() {
     setState(() {});
@@ -112,7 +115,10 @@ class _ClarifyViewState extends State<ClarifyView> {
     final limit = s.depth.limit;
     final overLimit = position > limit;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final canContinue = _answer.isNotEmpty && !_tooLong && !c.busy;
+    final answer = _answer;
+    final canContinue = isValidAnswer(answer) && !c.busy;
+    final canFinalize = !c.busy && (answer.isEmpty || canContinue);
+    final noteLimit = AppConfig.maxAnswerChars - countChars(_answerPrefix);
 
     return Column(
       children: [
@@ -135,7 +141,7 @@ class _ClarifyViewState extends State<ClarifyView> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  StagePill(label: 'Buat sekarang', onPressed: c.busy ? null : c.finalizeNow),
+                  StagePill(label: 'Buat sekarang', onPressed: canFinalize ? c.finalizeNow : null),
                 ]),
         ),
         Expanded(
@@ -191,8 +197,8 @@ class _ClarifyViewState extends State<ClarifyView> {
                   controller: _note,
                   focus: _noteFocus,
                   hint: q.options.isEmpty ? 'Tulis jawabanmu' : (_selected != null ? 'Tambah catatan (opsional)' : 'Atau tulis jawabanmu sendiri'),
-                  tooLong: _tooLong,
-                  onSubmitted: canContinue ? () => c.answer(_answer) : null,
+                  noteLimit: noteLimit,
+                  tooLong: countChars(answer) > AppConfig.maxAnswerChars,
                 ),
               ),
             ],
@@ -210,7 +216,7 @@ class _ClarifyViewState extends State<ClarifyView> {
                 child: PrimaryButton(
                   label: 'Lanjut',
                   busy: c.busy,
-                  onPressed: canContinue ? () => c.answer(_answer) : null,
+                  onPressed: canContinue ? () => c.answer(answer) : null,
                 ),
               ),
             ]),
@@ -227,15 +233,15 @@ class _AnswerField extends StatelessWidget {
     required this.controller,
     required this.focus,
     required this.hint,
+    required this.noteLimit,
     required this.tooLong,
-    this.onSubmitted,
   });
 
   final TextEditingController controller;
   final FocusNode focus;
   final String hint;
+  final int noteLimit;
   final bool tooLong;
-  final VoidCallback? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
@@ -281,12 +287,12 @@ class _AnswerField extends StatelessWidget {
       Row(children: [
         if (tooLong)
           Expanded(
-            child: Text('Maksimal ${AppConfig.maxAnswerChars} karakter.',
+            child: Text('Maksimal $noteLimit karakter.',
                 style: TamptType.support.copyWith(color: c.feedbackError)),
           )
         else
           const Spacer(),
-        Text('${controller.text.length}/${AppConfig.maxAnswerChars}',
+        Text('${countChars(controller.text.trim())}/$noteLimit',
             style: TamptType.data.copyWith(color: tooLong ? c.feedbackError : c.textTertiary)),
       ]),
     ]);

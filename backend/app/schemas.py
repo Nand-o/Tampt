@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from enum import Enum
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
@@ -152,11 +153,13 @@ class ReportReason(str, Enum):
     harmful = "harmful"
     offensive = "offensive"
     irrelevant = "irrelevant"
+    personal_info = "personal_info"
     other = "other"
 
 
 class ReportRequest(_Strict):
     schemaVersion: Literal[1]
+    clientReportId: UUID
     outputRef: ShortId  # requestId respons yang dilaporkan
     outputKind: Literal["question", "result"]
     reason: ReportReason
@@ -167,3 +170,14 @@ class ReportRequest(_Strict):
 class ReportResponse(_Strict):
     schemaVersion: Literal[1] = SCHEMA_VERSION
     reportId: str
+
+
+class ErrorDetail(_Strict):
+    code: str
+    message: str
+
+
+class ErrorResponse(_Strict):
+    schemaVersion: Literal[1] = SCHEMA_VERSION
+    requestId: str | None
+    error: ErrorDetail

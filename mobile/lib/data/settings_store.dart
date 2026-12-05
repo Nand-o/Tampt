@@ -6,8 +6,12 @@ import 'models.dart';
 
 /// Pengaturan lokal: ID instalasi acak, versi pemberitahuan data, tema, dan pilihan bawaan beranda.
 class SettingsStore extends ChangeNotifier {
-  SettingsStore(this._prefs);
+  SettingsStore(this._prefs) : _homeDraft = _prefs.getString(_homeDraftKey) ?? '';
   final SharedPreferences _prefs;
+  static const _homeDraftKey = 'home_draft';
+  String _homeDraft;
+  int _draftRevision = 0;
+  Future<void> _draftWrites = Future.value();
 
   /// Naikkan bila isi pemberitahuan data berubah, agar ditampilkan ulang (UC-12).
   static const currentNoticeVersion = 1;
@@ -47,6 +51,32 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get homeDraft => _prefs.getString('home_draft') ?? '';
-  Future<void> setHomeDraft(String text) => _prefs.setString('home_draft', text);
+  String get homeDraft => _homeDraft;
+
+  Future<void> setHomeDraft(String text) {
+    if (_homeDraft == text) return Future.value();
+    _homeDraft = text;
+    _draftRevision++;
+    return _queueDraftWrite(() => _prefs.setString(_homeDraftKey, text));
+  }
+
+  Future<void> clearHomeDraft() {
+    final revision = _draftRevision;
+    return _queueDraftWrite(() async {
+      if (!await _prefs.remove(_homeDraftKey)) {
+        throw StateError('Gagal menghapus draf Beranda.');
+      }
+      // Ketikan baru yang sudah masuk antrean tetap disimpan sesudah penghapusan.
+      if (_draftRevision != revision) return;
+      _homeDraft = '';
+      notifyListeners();
+    });
+  }
+
+  Future<void> _queueDraftWrite(Future<void> Function() write) {
+    final next = _draftWrites.then((_) => write());
+    // Penghapusan tetap bisa dicoba setelah autosave sebelumnya gagal.
+    _draftWrites = next.onError((_, _) {});
+    return next;
+  }
 }

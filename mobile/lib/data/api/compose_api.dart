@@ -11,6 +11,11 @@ enum ApiFailureKind { offline, timeout, model, quota, blocked, access, invalid, 
 
 class ApiException implements Exception {
   const ApiException(this.kind, this.code, this.message, {this.retryAfter});
+  static const badResponse = ApiException(
+    ApiFailureKind.model,
+    'BAD_RESPONSE',
+    'Respons server tidak valid. Coba lagi.',
+  );
   final ApiFailureKind kind;
   final String code;
   final String message;
@@ -56,14 +61,62 @@ class ComposeResponse {
   final ComposeResult? result;
 
   factory ComposeResponse.fromJson(Map<String, dynamic> j) {
-    final rid = j['requestId'] as String;
-    final kind = j['kind'];
-    return ComposeResponse(
-      requestId: rid,
-      purposeResolved: ResolvedPurpose.fromWire(j['purposeResolved'] as String?) ?? ResolvedPurpose.general,
-      question: kind == 'question' ? Question.fromJson((j['question'] as Map).cast(), outputRef: rid) : null,
-      result: kind == 'result' ? ComposeResult.fromJson((j['result'] as Map).cast(), outputRef: rid) : null,
-    );
+    try {
+      final version = j['schemaVersion'];
+      final requestId = j['requestId'] as String?;
+      final purpose = ResolvedPurpose.fromWire(j['purposeResolved'] as String?);
+      if (version is! int || version != 1 || requestId == null || requestId.trim().isEmpty || purpose == null) {
+        throw ApiException.badResponse;
+      }
+      switch (j['kind']) {
+        case 'question' when j['result'] == null:
+          return ComposeResponse(
+            requestId: requestId,
+            purposeResolved: purpose,
+            question: _parseQuestion((j['question'] as Map).cast(), requestId),
+          );
+        case 'result' when j['question'] == null:
+          return ComposeResponse(
+            requestId: requestId,
+            purposeResolved: purpose,
+            result: _parseResult((j['result'] as Map).cast(), requestId),
+          );
+        default:
+          throw ApiException.badResponse;
+      }
+    } on TypeError {
+      throw ApiException.badResponse;
+    }
+  }
+
+  static Question _parseQuestion(Map<String, dynamic> data, String requestId) {
+    final question = Question.fromJson(data, outputRef: requestId);
+    // Pemeriksaan opsi juga menguji seluruh elemen dari list cast yang bersifat lazy.
+    if (question.id.trim().isEmpty || question.field.trim().isEmpty || question.text.trim().isEmpty ||
+        question.options.any((option) => option.trim().isEmpty)) {
+      throw ApiException.badResponse;
+    }
+    return question;
+  }
+
+  static final _placeholderPattern = RegExp(r'^\[\[[A-Z0-9_]+\]\]$');
+
+  static ComposeResult _parseResult(Map<String, dynamic> data, String requestId) {
+    if (data['readiness'] != 'ready' && data['readiness'] != 'needs_input') {
+      throw ApiException.badResponse;
+    }
+    final result = ComposeResult.fromJson(data, outputRef: requestId);
+    if (result.prompt.trim().isEmpty || (result.readiness == Readiness.needsInput) != result.unresolved.isNotEmpty ||
+        result.refinements.any((refinement) => refinement.isEmpty)) {
+      throw ApiException.badResponse;
+    }
+    for (final item in result.unresolved) {
+      if (item.field.trim().isEmpty || item.label.trim().isEmpty ||
+          !_placeholderPattern.hasMatch(item.placeholder) || !result.prompt.contains(item.placeholder)) {
+        throw ApiException.badResponse;
+      }
+    }
+    return result;
   }
 }
 
@@ -72,6 +125,7 @@ enum ReportReason {
   irrelevant('irrelevant', 'Tidak sesuai permintaan'),
   offensive('offensive', 'Menyinggung atau tidak pantas'),
   harmful('harmful', 'Berbahaya'),
+  personalInfo('personal_info', 'Ada informasi pribadi'),
   other('other', 'Lainnya');
 
   const ReportReason(this.wire, this.label);
@@ -81,7 +135,10 @@ enum ReportReason {
 
 abstract interface class ComposeApi {
   Future<ComposeResponse> compose(ComposeRequest req);
+
+  /// Buat [clientReportId] sekali per laporan dan gunakan kembali ketika mengirim ulang.
   Future<String> report({
+    required String clientReportId,
     required String outputRef,
     required String outputKind,
     required ReportReason reason,
@@ -118,19 +175,23 @@ class HttpComposeApi implements ComposeApi {
     } on http.ClientException {
       throw const ApiException(ApiFailureKind.offline, 'OFFLINE', 'Tidak ada koneksi ke server.');
     }
-    Map<String, dynamic> data;
-    try {
-      data = (jsonDecode(utf8.decode(res.bodyBytes)) as Map).cast<String, dynamic>();
-    } catch (_) {
-      throw const ApiException(ApiFailureKind.model, 'BAD_RESPONSE', 'Respons server tidak dapat dibaca.');
+    if (res.statusCode == 413) {
+      throw const ApiException(ApiFailureKind.invalid, 'PAYLOAD_TOO_LARGE', 'Ukuran permintaan melebihi batas.');
     }
-    if (res.statusCode >= 200 && res.statusCode < 300) return data;
-    final err = (data['error'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final code = err['code'] as String? ?? 'HTTP_${res.statusCode}';
-    final msg = err['message'] as String? ?? 'Terjadi kesalahan.';
-    final retry = int.tryParse(res.headers['retry-after'] ?? '');
-    throw ApiException(_kindFor(code, res.statusCode), code, msg,
-        retryAfter: retry == null ? null : Duration(seconds: retry));
+    try {
+      final data = (jsonDecode(utf8.decode(res.bodyBytes)) as Map).cast<String, dynamic>();
+      if (res.statusCode >= 200 && res.statusCode < 300) return data;
+      final err = (data['error'] as Map?)?.cast<String, dynamic>() ?? const {};
+      final code = err['code'] as String? ?? 'HTTP_${res.statusCode}';
+      final msg = err['message'] as String? ?? 'Terjadi kesalahan.';
+      final retry = int.tryParse(res.headers['retry-after'] ?? '');
+      throw ApiException(_kindFor(code, res.statusCode), code, msg,
+          retryAfter: retry == null ? null : Duration(seconds: retry));
+    } on FormatException {
+      throw ApiException.badResponse;
+    } on TypeError {
+      throw ApiException.badResponse;
+    }
   }
 
   static ApiFailureKind _kindFor(String code, int status) => switch (code) {
@@ -149,6 +210,7 @@ class HttpComposeApi implements ComposeApi {
 
   @override
   Future<String> report({
+    required String clientReportId,
     required String outputRef,
     required String outputKind,
     required ReportReason reason,
@@ -156,11 +218,17 @@ class HttpComposeApi implements ComposeApi {
   }) async {
     final data = await _post('/v1/reports', {
       'schemaVersion': 1,
+      'clientReportId': clientReportId,
       'outputRef': outputRef,
       'outputKind': outputKind,
       'reason': reason.wire,
       'excerpt': ?excerpt,
     });
-    return data['reportId'] as String;
+    final version = data['schemaVersion'];
+    final reportId = data['reportId'];
+    if (version is! int || version != 1 || reportId is! String || reportId.trim().isEmpty) {
+      throw ApiException.badResponse;
+    }
+    return reportId;
   }
 }

@@ -1,0 +1,345 @@
+{
+  "timeouts": {
+    "clientSeconds": 30,
+    "geminiSeconds": 25
+  },
+  "success": [
+    {
+      "name": "question",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-question",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": "Bantu aku belajar graf",
+        "turns": []
+      },
+      "status": 200,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": "fixture-question",
+        "purposeResolved": "learning",
+        "kind": "question",
+        "question": {
+          "id": "q1",
+          "field": "output_format",
+          "text": "Kamu mau belajar lewat bentuk apa?",
+          "options": [
+            "Penjelasan konsep dasar",
+            "Latihan soal dan pembahasan",
+            "Ringkasan poin cepat"
+          ]
+        }
+      }
+    },
+    {
+      "name": "ready",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-ready",
+        "purpose": "learning",
+        "intent": "finalize",
+        "depth": "balanced",
+        "initialInput": "Bantu aku belajar graf",
+        "turns": [
+          {
+            "questionId": "q1",
+            "field": "output_format",
+            "question": "Kamu mau belajar lewat bentuk apa?",
+            "outcome": "answered",
+            "answer": "Latihan soal dan pembahasan 😀"
+          }
+        ]
+      },
+      "status": 200,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": "fixture-ready",
+        "purposeResolved": "learning",
+        "kind": "result",
+        "result": {
+          "prompt": "Tujuan\nBantu saya dengan permintaan berikut: Bantu aku belajar graf\n\nKonteks dan preferensi\n- Bentuk keluaran: Latihan soal dan pembahasan 😀\n\nInstruksi\n- Sesuaikan penjelasan dengan tingkat pemahaman saya dan gunakan contoh yang konkret.\n- Letakkan kunci jawaban dan pembahasan setelah semua soal.\n\nFormat keluaran\n- Latihan soal dan pembahasan 😀.",
+          "readiness": "ready",
+          "unresolved": [],
+          "refinements": [
+            "Bentuk keluaran ditetapkan dari jawabanmu"
+          ]
+        }
+      }
+    },
+    {
+      "name": "needs_input",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-needs-input",
+        "purpose": "auto",
+        "intent": "finalize",
+        "depth": "balanced",
+        "initialInput": "Ringkas teks menjadi tiga poin.",
+        "turns": [
+          {
+            "questionId": "q1",
+            "field": "source_text",
+            "question": "Teks mana yang ingin diringkas?",
+            "outcome": "skipped",
+            "answer": null
+          }
+        ]
+      },
+      "status": 200,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": "fixture-needs-input",
+        "purposeResolved": "general",
+        "kind": "result",
+        "result": {
+          "prompt": "Tujuan\nBantu saya dengan permintaan berikut: Ringkas teks menjadi tiga poin.\n\nInstruksi\n- Gunakan hanya informasi dari bahan yang diberikan.\n\nTeks sumber\n[[TEKS_SUMBER]]\n\nFormat keluaran\n- Susun jawaban dengan heading singkat dan poin yang mudah dibaca.",
+          "readiness": "needs_input",
+          "unresolved": [
+            {
+              "field": "source_text",
+              "label": "Teks yang ingin diringkas",
+              "placeholder": "[[TEKS_SUMBER]]"
+            }
+          ],
+          "refinements": [
+            "Bagian yang dilewati memakai pilihan netral"
+          ]
+        }
+      }
+    }
+  ],
+  "errors": [
+    {
+      "name": "INVALID_INPUT",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-invalid",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": " ",
+        "turns": []
+      },
+      "status": 422,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": null,
+        "error": {
+          "code": "INVALID_INPUT",
+          "message": "initialInput: Value error, initialInput tidak boleh kosong"
+        }
+      },
+      "failureKind": "invalid",
+      "uiTitle": "Permintaan tidak valid"
+    },
+    {
+      "name": "CONTENT_BLOCKED",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-blocked",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": "Latihan graf #fake-blocked",
+        "turns": []
+      },
+      "status": 422,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": "fixture-blocked",
+        "error": {
+          "code": "CONTENT_BLOCKED",
+          "message": "Permintaan ini tidak dapat diproses. Coba sunting teksnya."
+        }
+      },
+      "failureKind": "blocked",
+      "uiTitle": "Permintaan ditolak"
+    },
+    {
+      "name": "PAYLOAD_TOO_LARGE",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-size",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": "Bantu aku belajar graf",
+        "turns": []
+      },
+      "status": 413,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": null,
+        "error": {
+          "code": "PAYLOAD_TOO_LARGE",
+          "message": "Ukuran permintaan melebihi batas."
+        }
+      },
+      "failureKind": "invalid",
+      "uiTitle": "Permintaan terlalu besar"
+    },
+    {
+      "name": "APP_CHECK_REQUIRED",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-access",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": "Bantu aku belajar graf",
+        "turns": []
+      },
+      "status": 403,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": null,
+        "error": {
+          "code": "APP_CHECK_REQUIRED",
+          "message": "Akses aplikasi belum terverifikasi."
+        }
+      },
+      "failureKind": "access",
+      "uiTitle": "Akses belum terverifikasi"
+    },
+    {
+      "name": "RATE_LIMITED",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-quota",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": "Bantu aku belajar graf",
+        "turns": []
+      },
+      "status": 429,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": null,
+        "error": {
+          "code": "RATE_LIMITED",
+          "message": "Batas pemakaian hari ini tercapai."
+        }
+      },
+      "failureKind": "quota",
+      "uiTitle": "Batas kuota",
+      "headers": {
+        "retry-after": "90"
+      }
+    },
+    {
+      "name": "GENERATION_DISABLED",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-disabled",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": "Bantu aku belajar graf",
+        "turns": []
+      },
+      "status": 503,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": null,
+        "error": {
+          "code": "GENERATION_DISABLED",
+          "message": "Penyusunan sedang dihentikan sementara."
+        }
+      },
+      "failureKind": "disabled",
+      "uiTitle": "Sedang dihentikan"
+    },
+    {
+      "name": "MODEL_INVALID_OUTPUT",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-broken",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": "Latihan graf #fake-broken",
+        "turns": []
+      },
+      "status": 502,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": "fixture-broken",
+        "error": {
+          "code": "MODEL_INVALID_OUTPUT",
+          "message": "Model memberi jawaban yang tidak lengkap. Coba lagi."
+        }
+      },
+      "failureKind": "model",
+      "uiTitle": "Hasil belum lengkap"
+    },
+    {
+      "name": "MODEL_UNAVAILABLE",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-unavailable",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": "Latihan graf #fake-unavail",
+        "turns": []
+      },
+      "status": 503,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": "fixture-unavailable",
+        "error": {
+          "code": "MODEL_UNAVAILABLE",
+          "message": "Layanan model sedang tidak tersedia. Coba lagi."
+        }
+      },
+      "failureKind": "model",
+      "uiTitle": "Hasil belum lengkap"
+    },
+    {
+      "name": "MODEL_TIMEOUT",
+      "request": {
+        "schemaVersion": 1,
+        "requestId": "fixture-timeout",
+        "purpose": "auto",
+        "intent": "next",
+        "depth": "balanced",
+        "initialInput": "Latihan graf #fake-timeout",
+        "turns": []
+      },
+      "status": 504,
+      "response": {
+        "schemaVersion": 1,
+        "requestId": "fixture-timeout",
+        "error": {
+          "code": "MODEL_TIMEOUT",
+          "message": "Model terlalu lama merespons. Coba lagi."
+        }
+      },
+      "failureKind": "timeout",
+      "uiTitle": "Terlalu lama"
+    }
+  ],
+  "clientErrors": [
+    {
+      "code": "OFFLINE",
+      "failureKind": "offline",
+      "uiTitle": "Gangguan koneksi",
+      "message": "Tidak ada koneksi ke server."
+    },
+    {
+      "code": "CLIENT_TIMEOUT",
+      "failureKind": "timeout",
+      "uiTitle": "Terlalu lama",
+      "message": "Server terlalu lama merespons."
+    },
+    {
+      "code": "BAD_RESPONSE",
+      "failureKind": "model",
+      "uiTitle": "Gangguan respons",
+      "message": "Respons server tidak valid. Coba lagi."
+    }
+  ]
+}

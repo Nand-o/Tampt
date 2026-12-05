@@ -59,7 +59,7 @@ def validate_result(result: Result) -> Result:
         if ph not in result.prompt:
             raise model_invalid_output()
     stripped = result.prompt.strip()
-    if stripped.startswith("```") and stripped.endswith("```"):
+    if not stripped or (stripped.startswith("```") and stripped.endswith("```")):
         raise model_invalid_output()
     return result
 
