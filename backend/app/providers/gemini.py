@@ -48,6 +48,10 @@ _RESULT_SCHEMA = {
 }
 
 _PURPOSES = ["learning", "writing", "coding", "general"]
+_BLOCKED_FINISH_REASONS = {
+    "SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION",
+    "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION", "MODEL_ARMOR", "ESCALATION",
+}
 
 
 def response_schema(allow_question: bool) -> dict:
@@ -123,8 +127,8 @@ class GeminiProvider:
         if feedback is not None and getattr(feedback, "block_reason", None):
             raise ProviderBlocked()
         candidate = (resp.candidates or [None])[0]
-        finish = str(getattr(candidate, "finish_reason", "") or "")
-        if "SAFETY" in finish or "PROHIBITED" in finish or "BLOCKLIST" in finish:
+        finish = str(getattr(candidate, "finish_reason", "") or "").rsplit(".", 1)[-1]
+        if finish in _BLOCKED_FINISH_REASONS:
             raise ProviderBlocked()
 
         usage = {}
@@ -136,7 +140,7 @@ class GeminiProvider:
                 "thoughts": getattr(meta, "thoughts_token_count", 0) or 0,
             }
 
-        if "MAX_TOKENS" in finish:
+        if finish in {"MAX_TOKENS", "CONTINUATION"}:
             return Draft(kind="result", usage=usage)  # terpotong -> ditolak validator
         try:
             data = json.loads(resp.text or "")
@@ -144,11 +148,10 @@ class GeminiProvider:
             return Draft(kind="result", usage=usage)
         if not isinstance(data, dict):
             return Draft(kind="result", usage=usage)
-        kind = data.get("kind") if data.get("kind") in ("question", "result") else "result"
-        return Draft(
-            kind=kind,
-            purpose=data.get("purposeResolved"),
-            question=data.get("question") if kind == "question" else None,
-            result=data.get("result") if kind == "result" else None,
-            usage=usage,
-        )
+        kind, purpose = data.get("kind"), data.get("purposeResolved")
+        question, result = data.get("question"), data.get("result")
+        if kind == "question" and isinstance(question, dict) and result is None:
+            return Draft(kind="question", purpose=purpose, question=question, usage=usage)
+        if kind == "result" and isinstance(result, dict) and question is None:
+            return Draft(kind="result", purpose=purpose, result=result, usage=usage)
+        return Draft(kind="result", usage=usage)

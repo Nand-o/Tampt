@@ -125,6 +125,7 @@ enum ReportReason {
   irrelevant('irrelevant', 'Tidak sesuai permintaan'),
   offensive('offensive', 'Menyinggung atau tidak pantas'),
   harmful('harmful', 'Berbahaya'),
+  personalInfo('personal_info', 'Ada informasi pribadi'),
   other('other', 'Lainnya');
 
   const ReportReason(this.wire, this.label);
@@ -134,7 +135,10 @@ enum ReportReason {
 
 abstract interface class ComposeApi {
   Future<ComposeResponse> compose(ComposeRequest req);
+
+  /// Buat [clientReportId] sekali per laporan dan gunakan kembali ketika mengirim ulang.
   Future<String> report({
+    required String clientReportId,
     required String outputRef,
     required String outputKind,
     required ReportReason reason,
@@ -206,6 +210,7 @@ class HttpComposeApi implements ComposeApi {
 
   @override
   Future<String> report({
+    required String clientReportId,
     required String outputRef,
     required String outputKind,
     required ReportReason reason,
@@ -213,11 +218,17 @@ class HttpComposeApi implements ComposeApi {
   }) async {
     final data = await _post('/v1/reports', {
       'schemaVersion': 1,
+      'clientReportId': clientReportId,
       'outputRef': outputRef,
       'outputKind': outputKind,
       'reason': reason.wire,
       'excerpt': ?excerpt,
     });
-    return data['reportId'] as String;
+    final version = data['schemaVersion'];
+    final reportId = data['reportId'];
+    if (version is! int || version != 1 || reportId is! String || reportId.trim().isEmpty) {
+      throw ApiException.badResponse;
+    }
+    return reportId;
   }
 }
