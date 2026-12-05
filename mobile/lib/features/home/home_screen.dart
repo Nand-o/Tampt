@@ -111,11 +111,9 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     final sessionId = const Uuid().v4();
     try {
-      if (!_settings.noticeAccepted) {
-        final ok = await showDataNoticeSheet(context);
-        if (!ok || !mounted) return;
-        await _settings.acceptNotice();
-      }
+      await _settings.setHomeDraft(draft);
+      if (!mounted) return;
+      if (!await ensureDataNoticeAccepted(context)) return;
       if (!mounted) return;
       final now = DateTime.now();
       final session = Session(

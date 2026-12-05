@@ -6,7 +6,11 @@ import 'models.dart';
 
 /// Pengaturan lokal: ID instalasi acak, versi pemberitahuan data, tema, dan pilihan bawaan beranda.
 class SettingsStore extends ChangeNotifier {
-  SettingsStore(this._prefs) : _homeDraft = _prefs.getString(_homeDraftKey) ?? '';
+  SettingsStore(
+    this._prefs, {
+    this.requiredNoticeVersion = currentNoticeVersion,
+  }) : _homeDraft = _prefs.getString(_homeDraftKey) ?? '';
+
   final SharedPreferences _prefs;
   static const _homeDraftKey = 'home_draft';
   String _homeDraft;
@@ -16,7 +20,11 @@ class SettingsStore extends ChangeNotifier {
   /// Naikkan bila isi pemberitahuan data berubah, agar ditampilkan ulang (UC-12).
   static const currentNoticeVersion = 1;
 
-  static Future<SettingsStore> load() async => SettingsStore(await SharedPreferences.getInstance());
+  /// Versi pemberitahuan yang wajib disetujui pada instans ini (dapat disuntikkan saat uji kenaikan versi).
+  final int requiredNoticeVersion;
+
+  static Future<SettingsStore> load({int requiredNoticeVersion = currentNoticeVersion}) async =>
+      SettingsStore(await SharedPreferences.getInstance(), requiredNoticeVersion: requiredNoticeVersion);
 
   String get installId {
     var id = _prefs.getString('install_id');
@@ -27,9 +35,10 @@ class SettingsStore extends ChangeNotifier {
     return id;
   }
 
-  bool get noticeAccepted => (_prefs.getInt('notice_version') ?? 0) >= currentNoticeVersion;
+  int get acceptedNoticeVersion => _prefs.getInt('notice_version') ?? 0;
+  bool get noticeAccepted => acceptedNoticeVersion >= requiredNoticeVersion;
   Future<void> acceptNotice() async {
-    await _prefs.setInt('notice_version', currentNoticeVersion);
+    await _prefs.setInt('notice_version', requiredNoticeVersion);
     notifyListeners();
   }
 
