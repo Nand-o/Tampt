@@ -60,7 +60,7 @@ void main() {
       await _pumpFrames(t, 4);
       await t.enterText(find.byType(TextField).first, 'Susun latihan SQL INNER JOIN lengkap.');
       await t.tap(find.text('Lanjut'));
-      await t.pump(const Duration(milliseconds: 100));
+      await _pumpFrames(t, 6); // Tunggu perpindahan Beranda ke sesi, sementara API masih tertunda.
       expect(api.requests, hasLength(1));
 
       gate.complete(result(api.requests.single, prompt: 'Prompt siap salin pada frame pertama.'));
@@ -73,6 +73,9 @@ void main() {
       // Tombol Salin aktif sejak frame pertama tanpa menunggu 560 ms selesai.
       final copyButton = find.widgetWithText(PrimaryButton, 'Salin prompt');
       expect(t.widget<PrimaryButton>(copyButton).onPressed, isNotNull);
+      final copySemantics = find.bySemanticsLabel('Salin prompt');
+      expect(copySemantics, findsOneWidget);
+      expect(t.getSemantics(copySemantics).getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
       await t.tap(copyButton);
       await t.pump();
       expect(copied, 'Prompt siap salin pada frame pertama.');

@@ -155,7 +155,11 @@ class _SessionBodyState extends State<_SessionBody> {
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: tc.surfaceCanvas,
-        body: AnimatedSwitcher(duration: const Duration(milliseconds: 220), child: body),
+        // Hasil dan aksi Salin tampil sejak frame pertama. Titik Susun
+        // menjalankan animasi pendaratannya sendiri di dalam ResultView.
+        body: body is ResultView
+            ? body
+            : AnimatedSwitcher(duration: const Duration(milliseconds: 220), child: body),
       ),
     );
   }
