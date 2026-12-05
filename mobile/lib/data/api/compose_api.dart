@@ -147,13 +147,20 @@ abstract interface class ComposeApi {
 }
 
 class HttpComposeApi implements ComposeApi {
-  HttpComposeApi({required this.baseUrl, required this.installId, this.appKey = '', http.Client? client})
-      : _client = client ?? http.Client();
+  HttpComposeApi({
+    required this.baseUrl,
+    required this.installId,
+    this.appKey = '',
+    http.Client? client,
+    DateTime Function()? clock,
+  })  : _client = client ?? http.Client(),
+        _clock = clock ?? DateTime.now;
 
   final String baseUrl;
   final String installId;
   final String appKey;
   final http.Client _client;
+  final DateTime Function() _clock;
   static const timeout = Duration(seconds: 30);
 
   Map<String, String> get _headers => {
@@ -184,13 +191,37 @@ class HttpComposeApi implements ComposeApi {
       final err = (data['error'] as Map?)?.cast<String, dynamic>() ?? const {};
       final code = err['code'] as String? ?? 'HTTP_${res.statusCode}';
       final msg = err['message'] as String? ?? 'Terjadi kesalahan.';
-      final retry = int.tryParse(res.headers['retry-after'] ?? '');
-      throw ApiException(_kindFor(code, res.statusCode), code, msg,
-          retryAfter: retry == null ? null : Duration(seconds: retry));
+      throw ApiException(
+        _kindFor(code, res.statusCode),
+        code,
+        msg,
+        retryAfter: _parseRetryAfter(res.headers['retry-after'], _clock),
+      );
     } on FormatException {
+      if (res.statusCode == 504) {
+        throw const ApiException(ApiFailureKind.timeout, 'MODEL_TIMEOUT', 'Model terlalu lama merespons. Coba lagi.');
+      }
+      if (res.statusCode == 502 || res.statusCode == 503) {
+        throw ApiException(ApiFailureKind.model, 'HTTP_${res.statusCode}', 'Layanan sedang bermasalah. Coba lagi.');
+      }
       throw ApiException.badResponse;
     } on TypeError {
       throw ApiException.badResponse;
+    }
+  }
+
+  static Duration? _parseRetryAfter(String? raw, DateTime Function() clock) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final seconds = int.tryParse(trimmed);
+    if (seconds != null) return seconds > 0 ? Duration(seconds: seconds) : null;
+    try {
+      final diff = HttpDate.parse(trimmed).difference(clock().toUtc());
+      return diff > Duration.zero ? diff : null;
+    } on HttpException {
+      return null;
+    } on FormatException {
+      return null;
     }
   }
 

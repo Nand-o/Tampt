@@ -193,4 +193,67 @@ void main() {
       ),
     );
   });
+
+  test('Retry-After HTTP-date dihitung terhadap jam, dan nilai tidak positif diabaikan', () async {
+    final fixedNow = DateTime.utc(2026, 12, 5, 7, 28, 30);
+    final httpDateApi = HttpComposeApi(
+      baseUrl: 'http://backend.test',
+      installId: 'install-uji',
+      clock: () => fixedNow,
+      client: MockClient(
+        (_) async => http.Response(
+          '{"error":{"code":"RATE_LIMITED","message":"Batas tercapai."}}',
+          429,
+          headers: {'retry-after': 'Sat, 05 Dec 2026 07:30:00 GMT'},
+        ),
+      ),
+    );
+    await expectLater(
+      httpDateApi.compose(_request),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.kind, 'kind', ApiFailureKind.quota)
+            .having((e) => e.retryAfter, 'retryAfter', const Duration(seconds: 90)),
+      ),
+    );
+
+    for (final raw in ['0', '-10', 'tidak-valid']) {
+      final invalidApi = _api(
+        http.Response(
+          '{"error":{"code":"RATE_LIMITED","message":"Batas tercapai."}}',
+          429,
+          headers: {'retry-after': raw},
+        ),
+      );
+      await expectLater(
+        invalidApi.compose(_request),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.kind, 'kind', ApiFailureKind.quota)
+              .having((e) => e.retryAfter, 'retryAfter', isNull),
+        ),
+      );
+    }
+  });
+
+  test('respons HTML 502/503/504 dari proksi dibedakan antara timeout dan gangguan server', () async {
+    await expectLater(
+      _api(http.Response('<html>504 Gateway Timeout</html>', 504)).compose(_request),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.kind, 'kind', ApiFailureKind.timeout)
+            .having((e) => e.code, 'code', 'MODEL_TIMEOUT'),
+      ),
+    );
+    for (final status in [502, 503]) {
+      await expectLater(
+        _api(http.Response('<html>$status Error</html>', status)).compose(_request),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.kind, 'kind', ApiFailureKind.model)
+              .having((e) => e.code, 'code', 'HTTP_$status'),
+        ),
+      );
+    }
+  });
 }
