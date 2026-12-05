@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -372,6 +373,8 @@ void main() {
         await t.tap(find.text('Latihan SQL INNER JOIN dasar untuk kuis'));
         await _pumpFrames(t, 8);
         expect(t.takeException(), isNull, reason: 'RES-01 $label');
+        final resultMeta = find.text('Belajar · Seimbang · tanpa pertanyaan');
+        expect(t.renderObject<RenderParagraph>(resultMeta).didExceedMaxLines, isFalse, reason: 'Metadata RES-01 $label');
         await t.tap(find.byTooltip('Kembali').last);
         await _pumpFrames(t, 6);
         await t.tap(find.byTooltip('Kembali').last);
@@ -389,6 +392,13 @@ void main() {
         await t.tap(find.widgetWithText(PrimaryButton, 'Lanjut'));
         await _pumpFrames(t, 12);
         expect(t.takeException(), isNull, reason: 'CL-01 $label');
+        for (final text in ['Pertanyaan 1 · hingga 3', 'Buat sekarang']) {
+          expect(
+            t.renderObject<RenderParagraph>(find.text(text)).didExceedMaxLines,
+            isFalse,
+            reason: 'CL-01 $label · $text',
+          );
+        }
 
         await t.tap(find.bySemanticsLabel('Buat sekarang'));
         await _pumpFrames(t, 6);
@@ -402,6 +412,8 @@ void main() {
         ));
         await _pumpFrames(t, 10);
         expect(t.takeException(), isNull, reason: 'RES-02 $label');
+        final resultStatus = find.text('Perlu dilengkapi');
+        expect(t.renderObject<RenderParagraph>(resultStatus).didExceedMaxLines, isFalse, reason: 'Status RES-02 $label');
       });
     }
 

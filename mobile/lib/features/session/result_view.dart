@@ -261,8 +261,7 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
                     PurposeGlyph(GlyphKind.forResolved(s.purposeResolved), size: 24),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(meta,
-                          overflow: TextOverflow.ellipsis, style: TamptType.support.copyWith(color: tc.textSecondary)),
+                      child: Text(meta, style: TamptType.support.copyWith(color: tc.textSecondary)),
                     ),
                   ]),
                   const SizedBox(height: 4),
