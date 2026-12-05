@@ -19,6 +19,7 @@ Future<AppServices> testServices(
   int requiredNoticeVersion = SettingsStore.currentNoticeVersion,
   TamptLinks? links,
   ExternalLinkLauncher? linkLauncher,
+  DateTime Function()? clock,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
   final settings = await SettingsStore.load(requiredNoticeVersion: requiredNoticeVersion);
@@ -28,6 +29,7 @@ Future<AppServices> testServices(
     api: api,
     links: links,
     linkLauncher: linkLauncher,
+    clock: clock,
   );
 }
 

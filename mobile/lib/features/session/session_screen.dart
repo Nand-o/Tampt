@@ -31,7 +31,7 @@ class SessionScreen extends StatelessWidget {
     return ChangeNotifierProvider(
       key: ValueKey(sessionId),
       create: (_) {
-        final c = SessionController(repository: services.sessions, api: services.api);
+        final c = SessionController(repository: services.sessions, api: services.api, clock: services.clock);
         c.load(sessionId).then((s) {
           if (autoStart && s != null && s.status == SessionStatus.draft && services.settings.noticeAccepted) {
             c.resume();
@@ -105,14 +105,18 @@ class _SessionBodyState extends State<_SessionBody> {
     } else if (c.error != null) {
       body = ErrorView(
         error: c.error!,
+        errorAt: c.errorAt,
         onBack: () => _back(context),
         onRetry: () => _runWithNotice(c.resume),
         onEditInput: () => _editIdea(context, c),
+        onHelp: () => context.push('/settings/privacy'),
+        onOpenHistory: () => context.push('/history'),
       );
     } else if (s.pendingAction != null) {
       body = SessionRecoveryView(
         title: 'Penyusunan terakhir belum selesai.',
         message: 'Idemu dan jawaban yang tersimpan akan dipakai saat kamu mencoba lagi.',
+        localNote: 'Idemu, jawaban, dan pengaturan tetap tersimpan di HP ini.',
         actionLabel: 'Coba lagi',
         onAction: () => _runWithNotice(c.resume),
         onLater: () => _back(context),
@@ -260,10 +264,8 @@ class _SessionBodyState extends State<_SessionBody> {
   Future<bool> _editIdea(BuildContext context, SessionController c) async {
     final s = c.session;
     if (s == null || c.busy) return false;
-    final text = TextEditingController(text: s.initialInput);
-    var purpose = s.purpose;
     final hasContext = s.turns.isNotEmpty || s.generatedResult != null;
-    final saved = await showTamptSheet<bool>(
+    final draft = await showTamptSheet<({String input, Purpose purpose})>(
       context,
       title: 'Ubah ide atau tujuan',
       description: hasContext
@@ -271,62 +273,97 @@ class _SessionBodyState extends State<_SessionBody> {
               ? 'Jawaban sebelumnya dan hasil yang sudah kamu edit akan diganti oleh klarifikasi baru.'
               : 'Jawaban sebelumnya akan dihapus dan klarifikasi dimulai ulang.')
           : null,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
-        final tc = ctx.tc;
-        final len = countChars(text.text.trim());
-        final invalid = len == 0 || len > AppConfig.maxInputChars;
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-            decoration: BoxDecoration(color: tc.surfaceSunken, borderRadius: BorderRadius.circular(TamptRadius.slab)),
-            child: Column(children: [
-              TextField(
-                controller: text,
-                minLines: 3,
-                maxLines: 6,
-                autofocus: true,
-                onChanged: (_) => setSheet(() {}),
-                style: TamptType.bodyDefault.copyWith(color: tc.textPrimary),
-                decoration: const InputDecoration.collapsed(hintText: 'Tulis idemu'),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text('${formatCount(len)}/${formatCount(AppConfig.maxInputChars)}',
-                    style: TamptType.data.copyWith(color: len > AppConfig.maxInputChars ? tc.feedbackError : tc.textTertiary)),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final p in Purpose.values)
-              ChoiceChip(
-                label: Text(p.label),
-                selected: p == purpose,
-                onSelected: (_) => setSheet(() => purpose = p),
-                showCheckmark: false,
-                labelStyle: TamptType.support.copyWith(color: p == purpose ? tc.selectedOnFill : tc.textPrimary),
-                selectedColor: tc.selectedFill,
-                backgroundColor: tc.surfaceSunken,
-                side: BorderSide.none,
-                shape: const StadiumBorder(),
-              ),
-          ]),
-          const SizedBox(height: 16),
-          PrimaryButton(
-            label: hasContext ? 'Mulai ulang klarifikasi' : 'Simpan',
-            onPressed: invalid ? null : () => Navigator.pop(ctx, true),
-          ),
-          Center(child: SubtleTextButton(label: 'Batal', onPressed: () => Navigator.pop(ctx, false))),
-        ]);
-      }),
+      builder: (_) => _EditIdeaSheetBody(
+        initialInput: s.initialInput,
+        initialPurpose: s.purpose,
+        hasContext: hasContext,
+      ),
     );
-    final input = text.text;
-    text.dispose();
-    if (saved != true || !context.mounted) return false;
-    final revised = await c.reviseInput(input: input, purpose: purpose);
+    if (draft == null || !context.mounted) return false;
+    final revised = await c.reviseInput(input: draft.input, purpose: draft.purpose);
     if (!revised && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Perubahan belum tersimpan. Coba lagi.')));
     }
     return revised;
+  }
+}
+
+class _EditIdeaSheetBody extends StatefulWidget {
+  const _EditIdeaSheetBody({
+    required this.initialInput,
+    required this.initialPurpose,
+    required this.hasContext,
+  });
+
+  final String initialInput;
+  final Purpose initialPurpose;
+  final bool hasContext;
+
+  @override
+  State<_EditIdeaSheetBody> createState() => _EditIdeaSheetBodyState();
+}
+
+class _EditIdeaSheetBodyState extends State<_EditIdeaSheetBody> {
+  late final TextEditingController _text = TextEditingController(text: widget.initialInput);
+  late Purpose _purpose = widget.initialPurpose;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tc = context.tc;
+    final len = countChars(_text.text.trim());
+    final invalid = len == 0 || len > AppConfig.maxInputChars;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+        decoration: BoxDecoration(color: tc.surfaceSunken, borderRadius: BorderRadius.circular(TamptRadius.slab)),
+        child: Column(children: [
+          TextField(
+            controller: _text,
+            minLines: 3,
+            maxLines: 6,
+            autofocus: true,
+            onChanged: (_) => setState(() {}),
+            style: TamptType.bodyDefault.copyWith(color: tc.textPrimary),
+            decoration: const InputDecoration.collapsed(hintText: 'Tulis idemu'),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              '${formatCount(len)}/${formatCount(AppConfig.maxInputChars)}',
+              style: TamptType.data.copyWith(
+                color: len > AppConfig.maxInputChars ? tc.feedbackError : tc.textTertiary,
+              ),
+            ),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final p in Purpose.values)
+          ChoiceChip(
+            label: Text(p.label),
+            selected: p == _purpose,
+            onSelected: (_) => setState(() => _purpose = p),
+            showCheckmark: false,
+            labelStyle: TamptType.support.copyWith(color: p == _purpose ? tc.selectedOnFill : tc.textPrimary),
+            selectedColor: tc.selectedFill,
+            backgroundColor: tc.surfaceSunken,
+            side: BorderSide.none,
+            shape: const StadiumBorder(),
+          ),
+      ]),
+      const SizedBox(height: 16),
+      PrimaryButton(
+        label: widget.hasContext ? 'Mulai ulang klarifikasi' : 'Simpan',
+        onPressed: invalid ? null : () => Navigator.pop(context, (input: _text.text, purpose: _purpose)),
+      ),
+      Center(child: SubtleTextButton(label: 'Batal', onPressed: () => Navigator.pop(context))),
+    ]);
   }
 }
