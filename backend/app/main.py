@@ -5,17 +5,14 @@ Jalankan lokal:  uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 from __future__ import annotations
 
-import json
 import logging
 import time
-import uuid
-from datetime import datetime, timezone
-from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from . import errors
 from .config import Settings
@@ -23,8 +20,9 @@ from .instructions import INSTRUCTION_VERSION
 from .providers.base import Provider, ProviderBlocked, ProviderTimeout, ProviderUnavailable
 from .providers.fake import FakeProvider
 from .quota import QuotaStore
+from .reports import ReportStore
 from .rules import build_response
-from .schemas import MAX_REQUEST_BYTES, ComposeRequest, ReportRequest, ReportResponse
+from .schemas import MAX_REQUEST_BYTES, ComposeRequest, ErrorDetail, ErrorResponse, ReportRequest, ReportResponse
 
 log = logging.getLogger("tampt.api")
 
@@ -41,8 +39,8 @@ def make_provider(settings: Settings) -> Provider:
 
 def _error_response(err: errors.ApiError, request_id: str | None = None) -> JSONResponse:
     headers = {"Retry-After": str(err.retry_after)} if err.retry_after else None
-    body = {"schemaVersion": 1, "requestId": request_id, "error": {"code": err.code, "message": err.message}}
-    return JSONResponse(status_code=err.status, content=body, headers=headers)
+    body = ErrorResponse(requestId=request_id, error=ErrorDetail(code=err.code, message=err.message))
+    return JSONResponse(status_code=err.status, content=body.model_dump(), headers=headers)
 
 
 async def _read_json_body(request: Request) -> bytes:
@@ -66,6 +64,7 @@ def create_app(
     settings = settings or Settings.from_env()
     provider = provider or make_provider(settings)
     quota = quota or QuotaStore(settings.daily_limit_global, settings.daily_limit_install)
+    report_store = ReportStore(settings.reports_path)
 
     app = FastAPI(title="Tampt API", version="0.2.0")
     app.state.settings = settings
@@ -106,7 +105,7 @@ def create_app(
         usage: dict[str, int] = {}
         try:
             try:
-                draft = provider.compose(req, allow_question)
+                draft = await run_in_threadpool(provider.compose, req, allow_question)
             except ProviderBlocked:
                 raise errors.content_blocked() from None
             except ProviderTimeout:
@@ -135,16 +134,7 @@ def create_app(
         except ValidationError as exc:
             raise errors.invalid_input(_first_error(exc)) from None
         _check_access(request)
-        report_id = f"rep-{uuid.uuid4().hex[:12]}"
-        record = {
-            "reportId": report_id,
-            "receivedAt": datetime.now(timezone.utc).isoformat(),
-            **rep.model_dump(exclude_none=True),
-        }
-        path = Path(settings.reports_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        report_id = await run_in_threadpool(report_store.save, rep)
         log.info("report id=%s kind=%s reason=%s", report_id, rep.outputKind, rep.reason.value)
         return ReportResponse(reportId=report_id).model_dump()
 
