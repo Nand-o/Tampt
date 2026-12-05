@@ -5,12 +5,14 @@ Kata kunci khusus pada input awal memicu skenario uji:
   #fake-blocked   -> konten ditolak (422 CONTENT_BLOCKED)
   #fake-broken    -> keluaran rusak (502)
   #fake-unavail   -> layanan tidak tersedia (503)
+  #fake-slow      -> jeda 8 detik sebelum respons (uji WF-T07)
   #fake-always-ask -> terus bertanya sampai batas mode (uji WF-T02)
 """
 
 from __future__ import annotations
 
 import re
+from time import sleep
 
 from ..schemas import ComposeRequest, Outcome, Purpose
 from .base import Draft, ProviderBlocked, ProviderTimeout, ProviderUnavailable
@@ -25,6 +27,7 @@ _KEYWORDS = {
 }
 
 _SUMMARY_RE = re.compile(r"\b(ringkas|rangkum|meringkas|merangkum|ringkasan|rangkuman)\b", re.I)
+_MARKER_RE = re.compile(r"#fake-[a-z-]+")
 
 # Urutan field = prioritas pertanyaan per tujuan.
 _QUESTIONS: dict[str, list[dict]] = {
@@ -100,6 +103,8 @@ class FakeProvider:
 
     def compose(self, req: ComposeRequest, allow_question: bool) -> Draft:
         text = req.initialInput
+        if "#fake-slow" in text:
+            sleep(8)
         if "#fake-timeout" in text:
             raise ProviderTimeout()
         if "#fake-blocked" in text:
@@ -109,9 +114,10 @@ class FakeProvider:
         if "#fake-broken" in text:
             return Draft(kind="result", result={"prompt": "", "readiness": "ready"})
 
+        always_ask = "#fake-always-ask" in text
+        text = _MARKER_RE.sub("", text).strip()
         context = " ".join([text] + [t.answer for t in req.turns if t.answer])
         purpose = req.purpose.value if req.purpose is not Purpose.auto else classify(context)
-        always_ask = "#fake-always-ask" in text
 
         if allow_question and (always_ask or not _is_detailed(text)):
             asked = {t.field for t in req.turns}
@@ -121,11 +127,10 @@ class FakeProvider:
                 if q["field"] == "source_text" and not _SUMMARY_RE.search(context) and not always_ask:
                     continue
                 return Draft(kind="question", purpose=purpose, question=dict(q))
-        return Draft(kind="result", purpose=purpose, result=_build_result(req, purpose))
+        return Draft(kind="result", purpose=purpose, result=_build_result(req, purpose, text))
 
 
-def _build_result(req: ComposeRequest, purpose: str) -> dict:
-    text = re.sub(r"#fake-[a-z-]+", "", req.initialInput).strip()
+def _build_result(req: ComposeRequest, purpose: str, text: str) -> dict:
     answers = {t.field: t.answer.strip() for t in req.turns if t.outcome is Outcome.answered and t.answer}
     skipped = {t.field for t in req.turns if t.outcome is Outcome.skipped}
     unresolved: list[dict] = []

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../app_services.dart';
 import '../../core/config.dart';
+import '../../core/text_limits.dart';
 import '../../core/theme/tampt_colors.dart';
 import '../../core/theme/tampt_type.dart';
 import '../../core/widgets/controls.dart';
@@ -26,6 +27,7 @@ class SessionScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final services = context.read<AppServices>();
     return ChangeNotifierProvider(
+      key: ValueKey(sessionId),
       create: (_) {
         final c = SessionController(repository: services.sessions, api: services.api);
         c.load(sessionId).then((s) {
@@ -33,13 +35,14 @@ class SessionScreen extends StatelessWidget {
         });
         return c;
       },
-      child: const _SessionBody(),
+      child: _SessionBody(sessionId: sessionId),
     );
   }
 }
 
 class _SessionBody extends StatelessWidget {
-  const _SessionBody();
+  const _SessionBody({required this.sessionId});
+  final String sessionId;
 
   void _back(BuildContext context) {
     if (context.canPop()) {
@@ -55,8 +58,24 @@ class _SessionBody extends StatelessWidget {
     final s = c.session;
     final tc = context.tc;
     Widget body;
-    if (s == null) {
-      body = const Center(child: CircularProgressIndicator());
+    if (c.loading) {
+      body = const Center(child: CircularProgressIndicator(semanticsLabel: 'Memuat sesi'));
+    } else if (c.storageFailed) {
+      body = SessionRecoveryView(
+        title: 'Gangguan penyimpanan',
+        message: s == null ? 'Sesi belum bisa dibuka dari HP ini.' : 'Draf belum bisa disimpan di HP ini.',
+        actionLabel: 'Coba lagi',
+        onAction: s == null ? () => c.load(sessionId) : c.resume,
+        onBack: () => _back(context),
+      );
+    } else if (s == null) {
+      body = SessionRecoveryView(
+        title: 'Sesi tidak ditemukan.',
+        message: 'Sesi ini mungkin sudah dihapus dari HP ini.',
+        actionLabel: 'Ke Riwayat',
+        onAction: () => context.go('/history'),
+        onBack: () => _back(context),
+      );
     } else if (c.busy) {
       final composing = c.busyIntent == ComposeIntent.finalize || s.turns.length + 1 >= s.depth.limit;
       body = WaitingView(composing: composing, onBack: () => _back(context));
@@ -66,6 +85,15 @@ class _SessionBody extends StatelessWidget {
         onBack: () => _back(context),
         onRetry: c.resume,
         onEditInput: () => _editIdea(context, c),
+      );
+    } else if (s.pendingAction != null) {
+      body = SessionRecoveryView(
+        title: 'Penyusunan terakhir belum selesai.',
+        message: 'Idemu dan jawaban yang tersimpan akan dipakai saat kamu mencoba lagi.',
+        actionLabel: 'Coba lagi',
+        onAction: c.resume,
+        onLater: () => _back(context),
+        onBack: () => _back(context),
       );
     } else if (s.status == SessionStatus.completed && s.generatedResult != null) {
       body = ResultView(
@@ -183,8 +211,8 @@ class _SessionBody extends StatelessWidget {
           : null,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
         final tc = ctx.tc;
-        final len = text.text.length;
-        final invalid = text.text.trim().isEmpty || len > AppConfig.maxInputChars;
+        final len = countChars(text.text.trim());
+        final invalid = len == 0 || len > AppConfig.maxInputChars;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Container(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
