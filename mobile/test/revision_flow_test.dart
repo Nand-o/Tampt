@@ -92,7 +92,7 @@ void main() {
     (tester) async {
       setPhoneSize(tester);
       final api = ScriptedApi(question);
-      final services = await testServices(api);
+      final services = await testServices(api, prefs: {'notice_version': 1});
       await services.sessions.save(_session(), allowCreate: true);
       await _openHistory(tester, services);
       await _tap(tester, find.byTooltip('Opsi sesi'));

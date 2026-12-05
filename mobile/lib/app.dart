@@ -8,6 +8,7 @@ import 'data/settings_store.dart';
 import 'features/history/history_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/session/session_screen.dart';
+import 'features/settings/privacy_help_screen.dart';
 import 'features/settings/settings_screen.dart';
 
 /// R2-NAV: Mulai sebagai rumah tanpa bottom navigation; Riwayat & Pengaturan di header stage.
@@ -23,6 +24,7 @@ GoRouter buildRouter() => GoRouter(
         ),
         GoRoute(path: '/history', builder: (_, _) => const HistoryScreen()),
         GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
+        GoRoute(path: '/settings/privacy', builder: (_, _) => const PrivacyHelpScreen()),
       ],
     );
 

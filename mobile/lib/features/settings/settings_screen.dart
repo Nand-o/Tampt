@@ -1,9 +1,9 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app_services.dart';
-import '../../core/config.dart';
 import '../../core/theme/tampt_colors.dart';
 import '../../core/theme/tampt_type.dart';
 import '../../core/widgets/brand.dart';
@@ -107,36 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  void _privacy() {
-    showTamptSheet<void>(
-      context,
-      title: 'Privasi & bantuan',
-      builder: (ctx) {
-        final c = ctx.tc;
-        TextStyle body() => TamptType.bodyDefault.copyWith(color: c.textSecondary);
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Draf, jawaban, dan hasil disimpan di HP ini. Saat kamu menekan Lanjut, Jawab, Lewati, atau Buat sekarang, '
-              'teks idemu dan jawabanmu dikirim ke server Tampt untuk diproses model AI (Gemini).', style: body()),
-          const SizedBox(height: 12),
-          Text('Server mencatat data teknis (ID permintaan, kode hasil, waktu proses) tanpa isi prompt. '
-              'Laporan yang kamu kirim berisi alasan dan cuplikan yang kamu setujui.', style: body()),
-          const SizedBox(height: 12),
-          Text('Hindari memasukkan data pribadi, rahasia, atau materi yang tidak berhak kamu bagikan.', style: body()),
-          if (AppConfig.privacyPolicyUrl.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            SelectableText('Kebijakan privasi: ${AppConfig.privacyPolicyUrl}',
-                style: TamptType.support.copyWith(color: c.accentStrong)),
-          ],
-          if (AppConfig.supportEmail.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            SelectableText('Kontak bantuan: ${AppConfig.supportEmail}',
-                style: TamptType.support.copyWith(color: c.accentStrong)),
-          ],
-          const SizedBox(height: 16),
-        ]);
-      },
-    );
-  }
+  void _privacy() => context.push('/settings/privacy');
 
   void _aboutAi() {
     showTamptSheet<void>(
