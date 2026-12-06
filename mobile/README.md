@@ -14,12 +14,26 @@ flutter run --dart-define=TAMPT_API_URL=http://10.0.2.2:8000
 
 - Emulator Android: `10.0.2.2` adalah alamat laptop (bawaan).
 - HP fisik: gunakan IP laptop di Wi-Fi yang sama, misalnya `--dart-define=TAMPT_API_URL=http://192.168.1.10:8000`.
-- Bila backend memakai `TAMPT_APP_KEY`, tambahkan `--dart-define=TAMPT_APP_KEY=...`.
+- Untuk demo lokal, jalankan backend dengan provider `fake`. Kunci Gemini dikelola di lingkungan backend.
 
-Build APK untuk dipasang langsung:
+## Build Android release
+
+HTTP lokal tersedia pada varian debug. Gradle memeriksa URL HTTPS dan konfigurasi signing saat membangun varian release. Siapkan endpoint HTTPS yang dapat dijangkau perangkat sebelum membagikan APK. [Cleartext di Android](https://developer.android.com/guide/topics/manifest/application-element#usesCleartextTraffic)
+
+Simpan keystore di luar repo. Isi `mobile/android/key.properties` yang diabaikan Git, atau set `TAMPT_SIGNING_PROPERTIES` ke path berkas properties pribadi di luar repo. Format berkas mengikuti contoh berikut. `storeFile` dapat berupa path absolut atau path relatif terhadap berkas properties. Gunakan `/` pada path di Windows. [Signing Flutter Android](https://docs.flutter.dev/deployment/android#sign-the-app)
+
+```properties
+storeFile=C:/path-pribadi/tampt-upload.jks
+storePassword=<password-keystore>
+keyAlias=<alias>
+keyPassword=<password-kunci>
+```
+
+Jalankan dari folder `mobile` dan ganti URL contoh dengan endpoint tim.
 
 ```bash
-flutter build apk --release --dart-define=TAMPT_API_URL=http://192.168.1.10:8000
+flutter build apk --release --dart-define=TAMPT_API_URL=https://tampt.example.com
+flutter build appbundle --release --dart-define=TAMPT_API_URL=https://tampt.example.com
 ```
 
 ## Pemeriksaan

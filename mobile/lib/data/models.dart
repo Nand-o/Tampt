@@ -115,6 +115,8 @@ class Turn {
       };
 }
 
+final promptPlaceholderPattern = RegExp(r'\[\[([A-Z0-9_]+)\]\]');
+
 class Unresolved {
   const Unresolved({required this.field, required this.label, required this.placeholder});
   final String field;
@@ -159,9 +161,16 @@ class ComposeResult {
         if (outputRef != null) 'outputRef': outputRef,
       };
 
-  /// Isian dari metadata yang masih terlihat di [text] (UC-06).
-  List<Unresolved> visibleUnresolved(String text) =>
-      unresolved.where((u) => text.contains(u.placeholder)).toList();
+  /// Isian yang terlihat di [text], dengan label asli jika masih cocok.
+  List<Unresolved> visibleUnresolved(String text) {
+    final known = {for (final item in unresolved) item.placeholder: item};
+    final names = promptPlaceholderPattern.allMatches(text).map((match) => match.group(1)!).toSet();
+    return [
+      for (final name in names)
+        known['[[$name]]'] ??
+            Unresolved(field: name.toLowerCase(), label: name.replaceAll('_', ' '), placeholder: '[[$name]]'),
+    ];
+  }
 }
 
 enum ComposeIntent { next, finalize }
@@ -234,7 +243,7 @@ class Session {
   bool get needsInput {
     final r = generatedResult;
     if (r == null) return false;
-    return r.visibleUnresolved(currentPrompt).isNotEmpty;
+    return currentPrompt.trim().isEmpty || r.visibleUnresolved(currentPrompt).isNotEmpty;
   }
 
   Session copyWith({

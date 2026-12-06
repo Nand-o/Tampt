@@ -1,0 +1,41 @@
+{
+  "reasons": {
+    "inaccurate": "Tidak akurat atau mengarang fakta",
+    "irrelevant": "Tidak sesuai permintaan",
+    "offensive": "Menyinggung atau tidak pantas",
+    "harmful": "Berbahaya",
+    "personal_info": "Ada informasi pribadi",
+    "other": "Lainnya"
+  },
+  "cases": [
+    {
+      "name": "result_without_excerpt",
+      "request": {
+        "schemaVersion": 1,
+        "clientReportId": "0c8679b3-60eb-4d65-87b6-d0416ca67454",
+        "outputRef": "fixture-ready",
+        "outputKind": "result",
+        "reason": "personal_info"
+      },
+      "response": {
+        "schemaVersion": 1,
+        "reportId": "rep-000000000001"
+      }
+    },
+    {
+      "name": "question_with_excerpt",
+      "request": {
+        "schemaVersion": 1,
+        "clientReportId": "a560078e-c71a-46b5-b038-3074f7e919db",
+        "outputRef": "fixture-question",
+        "outputKind": "question",
+        "reason": "irrelevant",
+        "excerpt": "Kamu mau belajar lewat bentuk apa?"
+      },
+      "response": {
+        "schemaVersion": 1,
+        "reportId": "rep-000000000002"
+      }
+    }
+  ]
+}

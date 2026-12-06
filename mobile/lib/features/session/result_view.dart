@@ -14,8 +14,6 @@ import '../../data/models.dart';
 import 'session_band.dart';
 import 'session_controller.dart';
 
-final _placeholderRe = RegExp(r'\[\[[A-Z0-9_]+\]\]');
-
 /// Editor teks yang menyorot token [[...]] tanpa parser Markdown (R2-WYSIWYC).
 class PlaceholderTextController extends TextEditingController {
   PlaceholderTextController({super.text, required this.highlight, required this.highlightBg});
@@ -26,7 +24,7 @@ class PlaceholderTextController extends TextEditingController {
   TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
     final children = <InlineSpan>[];
     var last = 0;
-    for (final m in _placeholderRe.allMatches(text)) {
+    for (final m in promptPlaceholderPattern.allMatches(text)) {
       if (m.start > last) children.add(TextSpan(text: text.substring(last, m.start)));
       children.add(TextSpan(
         text: m.group(0),
@@ -50,26 +48,32 @@ class ResultView extends StatefulWidget {
   State<ResultView> createState() => _ResultViewState();
 }
 
-class _ResultViewState extends State<ResultView> {
-  late PlaceholderTextController _text;
+class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
+  late final Session _shownSession;
+  late final PlaceholderTextController _text;
+  late String _lastText;
   final _focus = FocusNode();
   bool _editing = false;
   bool _refinementsOpen = false;
   bool _copied = false;
   Timer? _copiedTimer;
   Timer? _saveDebounce;
+  String? _pendingEdit;
 
   SessionController get c => widget.controller;
 
   @override
   void initState() {
     super.initState();
+    _shownSession = c.session!;
+    _lastText = _shownSession.currentPrompt;
     _text = PlaceholderTextController(
-      text: c.session!.currentPrompt,
+      text: _lastText,
       highlight: Colors.transparent,
       highlightBg: Colors.transparent,
     );
     _text.addListener(_onChanged);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
@@ -82,15 +86,53 @@ class _ResultViewState extends State<ResultView> {
   }
 
   void _onChanged() {
-    setState(() {});
+    final text = _text.text;
+    if (text == _lastText) return;
+    _lastText = text;
+    _pendingEdit = text;
+    _copiedTimer?.cancel();
+    setState(() => _copied = false);
     _saveDebounce?.cancel();
-    _saveDebounce = Timer(const Duration(milliseconds: 300), () => c.updateEditedPrompt(_text.text));
+    _saveDebounce = Timer(const Duration(milliseconds: 500), _flushEdits);
+  }
+
+  Future<void> _flushEdits() async {
+    _saveDebounce?.cancel();
+    _saveDebounce = null;
+    final text = _pendingEdit;
+    _pendingEdit = null;
+    if (text == null) return;
+
+    // AnimatedSwitcher can keep the editor mounted after a different result arrives.
+    final active = c.session;
+    if (active == null ||
+        active.id != _shownSession.id ||
+        active.revision != _shownSession.revision ||
+        !identical(active.generatedResult, _shownSession.generatedResult)) {
+      return;
+    }
+    try {
+      await c.updateEditedPrompt(text);
+    } catch (_) {
+      if (!mounted || _lastText != text || _pendingEdit != null) return;
+      _pendingEdit = text;
+      if (ModalRoute.isCurrentOf(context) != true) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: const Text('Perubahan belum tersimpan.'),
+        action: SnackBarAction(label: 'Coba lagi', onPressed: _flushEdits),
+      ));
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) unawaited(_flushEdits());
   }
 
   @override
   void dispose() {
-    _saveDebounce?.cancel();
-    if (_saveDebounce != null) c.updateEditedPrompt(_text.text);
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_flushEdits());
     _copiedTimer?.cancel();
     _text.dispose();
     _focus.dispose();
@@ -103,6 +145,7 @@ class _ResultViewState extends State<ResultView> {
       _focus.requestFocus();
     } else {
       _focus.unfocus();
+      unawaited(_flushEdits());
     }
   }
 
@@ -113,21 +156,26 @@ class _ResultViewState extends State<ResultView> {
     if (i >= 0) _text.selection = TextSelection(baseOffset: i, extentOffset: i + placeholder.length);
   }
 
-  Future<void> _restoreOriginal() async {
-    _text.text = c.session!.generatedResult!.prompt;
+  void _restoreOriginal() {
+    _text.text = _shownSession.generatedResult!.prompt;
   }
 
   Future<void> _copy() async {
-    final messenger = ScaffoldMessenger.of(context);
+    final text = _text.text;
+    if (text.trim().isEmpty) return;
     try {
-      await Clipboard.setData(ClipboardData(text: _text.text));
+      await Clipboard.setData(ClipboardData(text: text));
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('Gagal menyalin. Coba lagi atau gunakan Bagikan.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Gagal menyalin. Coba lagi atau gunakan Bagikan.')));
+      }
       return;
     }
+    if (!mounted || _text.text != text) return;
     HapticFeedback.lightImpact();
     setState(() => _copied = true);
-    messenger
+    ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('Prompt disalin. Tempel langsung ke AI pilihanmu.')));
     _copiedTimer?.cancel();
@@ -137,22 +185,26 @@ class _ResultViewState extends State<ResultView> {
   }
 
   Future<void> _share() async {
-    final messenger = ScaffoldMessenger.of(context);
+    final text = _text.text;
+    if (text.trim().isEmpty) return;
     try {
-      await SharePlus.instance.share(ShareParams(text: _text.text));
+      await SharePlus.instance.share(ShareParams(text: text));
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('Gagal membuka bagikan. Salin prompt sebagai gantinya.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Gagal membuka bagikan. Salin prompt sebagai gantinya.')));
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final tc = context.tc;
-    final s = c.session!;
+    final s = _shownSession;
     final result = s.generatedResult!;
     final unresolved = result.visibleUnresolved(_text.text);
-    final ready = unresolved.isEmpty;
     final empty = _text.text.trim().isEmpty;
+    final ready = !empty && unresolved.isEmpty;
     final edited = _text.text != result.prompt;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
 
@@ -167,11 +219,17 @@ class _ResultViewState extends State<ResultView> {
       if (edited) 'Diedit',
     ].join(' · ');
 
-    return Column(
+    final content = Column(
       children: [
         SessionBand(
-          onBack: widget.onBack,
-          onMore: widget.onMore,
+          onBack: () {
+            unawaited(_flushEdits());
+            widget.onBack();
+          },
+          onMore: () {
+            unawaited(_flushEdits());
+            widget.onMore();
+          },
           bottomPadding: 14,
           center: BandStatusPill(ready: ready),
           bottom: keyboard
@@ -194,7 +252,7 @@ class _ResultViewState extends State<ResultView> {
                     ),
                   ]),
                   const SizedBox(height: 4),
-                  if (!ready) _UnresolvedBanner(items: unresolved, onTap: _jumpTo),
+                  if (unresolved.isNotEmpty) _UnresolvedBanner(items: unresolved, onTap: _jumpTo),
                   if (result.refinements.isNotEmpty)
                     _RefinementRow(
                       items: result.refinements,
@@ -232,6 +290,7 @@ class _ResultViewState extends State<ResultView> {
                                   ),
                                 ),
                         ),
+                        if (empty && _editing) _EmptyPaper(onRestore: _restoreOriginal),
                         Align(
                           alignment: Alignment.centerRight,
                           child: Material(
@@ -280,6 +339,12 @@ class _ResultViewState extends State<ResultView> {
           ),
         ),
       ],
+    );
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) unawaited(_flushEdits());
+      },
+      child: content,
     );
   }
 }
@@ -388,24 +453,25 @@ class _RefinementRow extends StatelessWidget {
 
 /// RES-04 · Kertas kosong.
 class _EmptyPaper extends StatelessWidget {
-  const _EmptyPaper({required this.onRestore, required this.onWrite});
+  const _EmptyPaper({required this.onRestore, this.onWrite});
   final VoidCallback onRestore;
-  final VoidCallback onWrite;
+  final VoidCallback? onWrite;
 
   @override
   Widget build(BuildContext context) {
     final c = context.tc;
     return Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Symbols.draft_rounded, size: 32, color: c.textTertiary),
-        const SizedBox(height: 8),
-        Text('Kertas kosong', style: TamptType.labelButton.copyWith(color: c.textPrimary)),
-        const SizedBox(height: 4),
-        Text('Isi prompt sebelum menyalin atau membagikan.',
+        if (onWrite != null) ...[
+          Icon(Symbols.draft_rounded, size: 32, color: c.textTertiary),
+          const SizedBox(height: 8),
+          Text('Kertas kosong', style: TamptType.labelButton.copyWith(color: c.textPrimary)),
+          const SizedBox(height: 4),
+        ],
+        Text('Prompt masih kosong. Tulis atau pulihkan teks dulu.',
             textAlign: TextAlign.center, style: TamptType.support.copyWith(color: c.textSecondary)),
-        const SizedBox(height: 12),
-        SubtleTextButton(label: 'Kembalikan hasil awal', color: c.accentStrong, onPressed: onRestore),
-        SubtleTextButton(label: 'Tulis sendiri', onPressed: onWrite),
+        SubtleTextButton(label: 'Pulihkan hasil asli', color: c.accentStrong, onPressed: onRestore),
+        if (onWrite != null) SubtleTextButton(label: 'Tulis sendiri', onPressed: onWrite),
       ]),
     );
   }
