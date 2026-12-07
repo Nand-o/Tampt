@@ -349,6 +349,52 @@ def test_explicit_purpose_overrides_model(make_client):
     assert post(make_client(stub), body(purpose="writing")).json()["purposeResolved"] == "writing"
 
 
+def test_uppercase_unresolved_and_question_fields_normalized_f28(make_client):
+    # Regresi F-28: model flash-lite sering mengembalikan field unresolved huruf kapital.
+    stub_res = StubProvider(Draft(kind="result", purpose="learning", result={
+        "prompt": "Ringkas [[CATATAN_KULIAH]].",
+        "readiness": "needs_input",
+        "unresolved": [{"field": " CATATAN_KULIAH ", "label": "Catatan kuliah", "placeholder": "[[CATATAN_KULIAH]]"}],
+        "refinements": [],
+    }))
+    r = post(make_client(stub_res), body(intent="finalize"))
+    assert r.status_code == 200
+    assert r.json()["result"]["unresolved"][0]["field"] == "catatan_kuliah"
+
+    stub_q = StubProvider(Draft(kind="question", purpose="learning", question={
+        "field": " OUTPUT_FORMAT ", "text": "Bentuk apa?", "options": ["Ringkasan"],
+    }))
+    rq = post(make_client(stub_q), body())
+    assert rq.status_code == 200
+    assert rq.json()["question"]["field"] == "output_format"
+
+
+def test_case_insensitive_duplicate_or_invalid_fields_still_rejected_f28(make_client):
+    dup_res = StubProvider(Draft(kind="result", purpose="learning", result={
+        "prompt": "Ringkas [[A]] dan [[B]].",
+        "readiness": "needs_input",
+        "unresolved": [
+            {"field": "TEKS", "label": "A", "placeholder": "[[A]]"},
+            {"field": "teks", "label": "B", "placeholder": "[[B]]"},
+        ],
+        "refinements": [],
+    }))
+    assert post(make_client(dup_res), body(intent="finalize")).status_code == 502
+
+    rep_q = StubProvider(Draft(kind="question", purpose="learning", question={
+        "field": "LEVEL", "text": "Tingkat?", "options": ["Pemula"],
+    }))
+    assert post(make_client(rep_q), body(turns=[answered(1, "level", "Pemula")])).status_code == 502
+
+    bad_sym = StubProvider(Draft(kind="result", purpose="learning", result={
+        "prompt": "Ringkas [[TEKS]].",
+        "readiness": "needs_input",
+        "unresolved": [{"field": "teks sumber!", "label": "Teks", "placeholder": "[[TEKS]]"}],
+        "refinements": [],
+    }))
+    assert post(make_client(bad_sym), body(intent="finalize")).status_code == 502
+
+
 # ---------- Kuota ----------
 
 def test_quota_per_install(make_client):
