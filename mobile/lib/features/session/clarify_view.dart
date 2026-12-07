@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/a11y.dart';
 import '../../core/config.dart';
 import '../../core/text_limits.dart';
 import '../../core/theme/tampt_colors.dart';
@@ -7,6 +8,7 @@ import '../../core/theme/tampt_type.dart';
 import '../../core/widgets/brand.dart';
 import '../../core/widgets/controls.dart';
 import '../../core/widgets/titik_susun.dart';
+import '../../data/models.dart';
 import 'session_answer.dart';
 import 'session_band.dart';
 import 'session_controller.dart';
@@ -58,14 +60,21 @@ class _ClarifyViewState extends State<ClarifyView> {
 
   /// Pulihkan pilihan dan catatan dari draf jawaban tersimpan saat pertanyaan berganti.
   void _restore() {
-    final q = c.session?.pendingQuestion;
-    if (q == null || q.id == _questionId) return;
+    final s = c.session;
+    final q = s?.pendingQuestion;
+    if (s == null || q == null || q.id == _questionId) return;
     _questionId = q.id;
-    final parts = splitAnswer(c.session?.draftAnswer ?? '', q.options);
+    final parts = splitAnswer(s.draftAnswer ?? '', q.options);
     _selected = parts.option;
     _note.removeListener(_persist);
     _note.text = parts.note;
     _note.addListener(_persist);
+    final position = s.turns.length + 1;
+    final limit = s.depth.limit;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _questionId != q.id) return;
+      announceOnce(context, 'Pertanyaan $position, hingga $limit. ${q.text}');
+    });
   }
 
   String get _answer => combineAnswer(_selected, _note.text);
@@ -90,7 +99,12 @@ class _ClarifyViewState extends State<ClarifyView> {
     final position = s.turns.length + 1;
     final limit = s.depth.limit;
     final overLimit = position > limit;
+    final skippedPositions = {
+      for (final t in s.turns)
+        if (t.outcome == TurnOutcome.skipped) t.position,
+    };
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final gutter = MediaQuery.sizeOf(context).width <= 360 ? 16.0 : 20.0;
     final answer = _answer;
     final canContinue = isValidAnswer(answer) && !c.busy;
     final canFinalize = !c.busy && (answer.isEmpty || canContinue);
@@ -112,20 +126,29 @@ class _ClarifyViewState extends State<ClarifyView> {
                       alignment: Alignment.centerLeft,
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: ProgressCapsules(total: overLimit ? position : limit, current: position),
+                        child: ProgressCapsules(
+                          total: overLimit ? position : limit,
+                          current: position,
+                          skippedPositions: skippedPositions,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  StagePill(
-                    label: 'Buat sekarang',
-                    onPressed: canFinalize ? (widget.onFinalizeNow ?? c.finalizeNow) : null,
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: StagePill(
+                        label: 'Buat sekarang',
+                        onPressed: canFinalize ? (widget.onFinalizeNow ?? c.finalizeNow) : null,
+                      ),
+                    ),
                   ),
                 ]),
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+            padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 12),
             children: [
               Row(children: [
                 PurposeGlyph(GlyphKind.forResolved(s.purposeResolved)),
@@ -137,16 +160,29 @@ class _ClarifyViewState extends State<ClarifyView> {
                       style: TamptType.support.copyWith(color: tc.textSecondary)),
                 ),
                 const SizedBox(width: 8),
-                Material(
-                  color: tc.surfaceSunken,
-                  shape: const StadiumBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: c.busy ? null : widget.onEditIdea,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                      child: Text('Ubah', semanticsLabel: 'Ubah idemu',
-                          style: TamptType.labelButton.copyWith(color: tc.accentStrong)),
+                Semantics(
+                  container: true,
+                  button: true,
+                  enabled: !c.busy,
+                  label: 'Ubah idemu',
+                  onTap: c.busy ? null : widget.onEditIdea,
+                  child: ExcludeSemantics(
+                    child: Material(
+                      color: tc.surfaceSunken,
+                      shape: const StadiumBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: c.busy ? null : widget.onEditIdea,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              child: Text('Ubah', style: TamptType.labelButton.copyWith(color: tc.accentStrong)),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -154,8 +190,11 @@ class _ClarifyViewState extends State<ClarifyView> {
               const SizedBox(height: 24),
               Semantics(
                 header: true,
-                liveRegion: true,
-                child: Text(q.text, style: TamptType.displayQuestion.copyWith(color: tc.textPrimary)),
+                child: Text(
+                  q.text,
+                  style: (q.text.length > 100 ? TamptType.displayQuestionLong : TamptType.displayQuestion)
+                      .copyWith(color: tc.textPrimary),
+                ),
               ),
               const SizedBox(height: 24),
               for (final o in q.options) ...[
@@ -186,12 +225,11 @@ class _ClarifyViewState extends State<ClarifyView> {
         SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+            padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 8),
             child: Row(children: [
               SubtleTextButton(label: 'Lewati', onPressed: c.busy ? null : (widget.onSkip ?? c.skip)),
-              const Spacer(),
-              SizedBox(
-                width: 220,
+              const SizedBox(width: 12),
+              Expanded(
                 child: PrimaryButton(
                   label: 'Lanjut',
                   busy: c.busy,

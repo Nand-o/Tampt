@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../app_services.dart';
+import '../../core/a11y.dart';
 import '../../core/theme/tampt_colors.dart';
 import '../../core/theme/tampt_type.dart';
 import '../../core/widgets/controls.dart';
@@ -83,7 +84,13 @@ class _ReportSheetState extends State<_ReportSheet> {
     } catch (_) {
       _saveFailed = true;
     }
-    if (mounted) setState(() => _step = _Step.receipt);
+    if (mounted) {
+      final firstReceipt = _step != _Step.receipt;
+      setState(() => _step = _Step.receipt);
+      if (firstReceipt && _reportId != null) {
+        announceOnce(context, 'Laporan terkirim. Nomor referensi $_reportId.');
+      }
+    }
   }
 
   void _close() => Navigator.pop(context);

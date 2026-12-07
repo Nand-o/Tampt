@@ -156,14 +156,9 @@ class _HistoryTile extends StatelessWidget {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
               padding: const EdgeInsets.only(top: 7, right: 14),
-              child: Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: done ? dotColor : Colors.transparent,
-                  border: Border.all(color: done ? dotColor : c.accentStrong, width: 1.5),
-                ),
+              child: _StatusDot(
+                status: s.status,
+                color: done ? dotColor : c.accentStrong,
               ),
             ),
             Expanded(
@@ -192,6 +187,39 @@ class _HistoryTile extends StatelessWidget {
             ),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+class _StatusDot extends StatelessWidget {
+  const _StatusDot({required this.status, required this.color});
+  final SessionStatus status;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = status == SessionStatus.completed;
+    final clarifying = status == SessionStatus.clarifying;
+    return ClipOval(
+      child: Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: done ? color : Colors.transparent,
+          border: Border.all(color: color, width: 1.5),
+        ),
+        child: clarifying
+            ? Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: 0.5,
+                  heightFactor: 1,
+                  child: ColoredBox(color: color),
+                ),
+              )
+            : null,
       ),
     );
   }

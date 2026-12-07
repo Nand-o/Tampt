@@ -144,6 +144,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final c = context.tc;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     final width = MediaQuery.sizeOf(context).width;
+    final gutter = width <= 360 ? 16.0 : 20.0;
     return Scaffold(
       backgroundColor: c.surfaceCanvas,
       body: Column(
@@ -157,14 +158,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(bottom: 0),
-                        child: _Stage(compact: keyboard, compactType: width <= 360),
+                        child: _Stage(compact: keyboard, compactType: width <= 360, gutter: gutter),
                       ),
                     ],
                   ),
                   Transform.translate(
                     offset: const Offset(0, -28),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      padding: EdgeInsets.symmetric(horizontal: gutter),
                       child: _Composer(
                         controller: _text,
                         focus: _focus,
@@ -184,7 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ),
-                  if (!keyboard) _Examples(onSelect: _useExample),
+                  if (!keyboard) _Examples(gutter: gutter, onSelect: _useExample),
                 ],
               ),
             ),
@@ -192,7 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+              padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 8),
               child: PrimaryButton(label: 'Lanjut', busy: _starting, onPressed: _continue),
             ),
           ),
@@ -204,9 +205,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
 /// Brand/Stage: panel Rimba atas. Full di HOM-01, compact saat keyboard terbuka (HOM-02).
 class _Stage extends StatelessWidget {
-  const _Stage({required this.compact, required this.compactType});
+  const _Stage({required this.compact, required this.compactType, required this.gutter});
   final bool compact;
   final bool compactType;
+  final double gutter;
 
   @override
   Widget build(BuildContext context) {
@@ -222,15 +224,26 @@ class _Stage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+              padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 4),
               child: Row(
                 children: [
-                  const LogoLockup(),
-                  const Spacer(),
-                  StagePill(
-                    label: 'Riwayat',
-                    icon: Symbols.history_rounded,
-                    onPressed: () => context.push('/history'),
+                  const Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: LogoLockup(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: StagePill(
+                        label: 'Riwayat',
+                        icon: Symbols.history_rounded,
+                        onPressed: () => context.push('/history'),
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 8),
                   StageIconButton(
@@ -250,15 +263,15 @@ class _Stage extends StatelessWidget {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(20, 4, 20, 0),
-                          child: SizedBox(
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
+                          child: const SizedBox(
                             height: 144,
                             child: TitikSusun(state: TitikState.cloud, seed: 8),
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 4, 28, 44),
+                          padding: EdgeInsets.fromLTRB(gutter, 4, gutter + 8, 44),
                           child: Semantics(
                             header: true,
                             child: Text(
@@ -398,19 +411,21 @@ class _SettingPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.tc;
     return Semantics(
+      container: true,
       button: true,
       label: semantics,
+      onTap: onTap,
       child: ExcludeSemantics(
         child: InkWell(
           onTap: onTap,
           customBorder: const StadiumBorder(),
-          child: SizedBox(
-            height: 48,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
             child: Center(
               widthFactor: 1,
               child: Container(
-                height: 36,
-                padding: const EdgeInsets.only(left: 9, right: 6),
+                constraints: const BoxConstraints(minHeight: 36),
+                padding: const EdgeInsets.fromLTRB(9, 6, 6, 6),
                 decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(999)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(icon, size: 15, color: c.accentStrong),
@@ -428,7 +443,8 @@ class _SettingPill extends StatelessWidget {
 }
 
 class _Examples extends StatelessWidget {
-  const _Examples({required this.onSelect});
+  const _Examples({required this.gutter, required this.onSelect});
+  final double gutter;
   final ValueChanged<Example> onSelect;
 
   @override
@@ -440,30 +456,38 @@ class _Examples extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: EdgeInsets.symmetric(horizontal: gutter),
             child: Text('Coba mulai dari', style: TamptType.support.copyWith(color: c.textSecondary)),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: EdgeInsets.symmetric(horizontal: gutter),
             child: Row(
               children: [
                 for (final e in examples) ...[
                   Material(
-                    color: c.surfaceSunken,
-                    shape: const StadiumBorder(),
-                    clipBehavior: Clip.antiAlias,
+                    type: MaterialType.transparency,
                     child: InkWell(
                       onTap: () => onSelect(e),
-                      child: Container(
-                        height: 40,
-                        padding: const EdgeInsets.only(left: 8, right: 16),
-                        child: Row(children: [
-                          PurposeGlyph(e.glyph),
-                          const SizedBox(width: 8),
-                          Text(e.label, style: TamptType.support.copyWith(color: c.textPrimary)),
-                        ]),
+                      customBorder: const StadiumBorder(),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Center(
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 40),
+                            padding: const EdgeInsets.fromLTRB(8, 6, 16, 6),
+                            decoration: BoxDecoration(
+                              color: c.surfaceSunken,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(children: [
+                              PurposeGlyph(e.glyph),
+                              const SizedBox(width: 8),
+                              Text(e.label, style: TamptType.support.copyWith(color: c.textPrimary)),
+                            ]),
+                          ),
+                        ),
                       ),
                     ),
                   ),

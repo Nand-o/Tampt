@@ -3,6 +3,8 @@ library;
 
 // Render layar ke PNG untuk dibandingkan dengan Figma (bukan golden test regresi).
 // Jalankan: flutter test test/preview --update-goldens   → hasil di build/previews/
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tampt/core/config.dart';
@@ -63,11 +65,29 @@ void main() {
       await t.tap(find.text('Lanjut'));
       await frames(t, 20);
       await t.tap(find.text('Penjelasan konsep dasar'));
+      await frames(t);
       await t.tap(find.text('Lanjut'));
       await frames(t, 20);
       await t.tap(find.text('Latihan soal dan pembahasan'));
       FocusManager.instance.primaryFocus?.unfocus();
+      await frames(t, 8);
       await shot(t, 'cl01_$suffix');
+    });
+
+    testWidgets('SYS-02 $suffix', (t) async {
+      setPhoneSize(t);
+      final gate = Completer<ComposeResponse>();
+      final api = ScriptedApi((r) => r.turns.isEmpty ? clarify(r) : gate.future);
+      await t.pumpWidget(testApp(await testServices(api, prefs: prefs)));
+      await frames(t);
+      await t.enterText(find.byType(TextField).first, 'Bantu aku belajar JOIN buat kuis.');
+      await t.tap(find.text('Lanjut'));
+      await frames(t, 20);
+      await t.tap(find.text('Buat sekarang'));
+      await frames(t, 6);
+      await shot(t, 'sys02_$suffix');
+      gate.complete(result(api.requests.last, prompt: prompt));
+      await frames(t, 6);
     });
 
     testWidgets('RES-01 $suffix', (t) async {

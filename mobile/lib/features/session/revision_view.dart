@@ -196,7 +196,7 @@ class _EditButton extends StatelessWidget {
         backgroundColor: c.surfaceSunken,
         foregroundColor: c.accentStrong,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        minimumSize: const Size(0, 44),
+        minimumSize: const Size(48, 48),
         textStyle: TamptType.support,
         shape: const StadiumBorder(),
       ),
@@ -317,7 +317,8 @@ class _RevisionAnswerViewState extends State<RevisionAnswerView> {
             const SizedBox(height: 18),
             Text(
               turn.question,
-              style: TamptType.displayQuestion.copyWith(color: c.textPrimary),
+              style: (turn.question.length > 100 ? TamptType.displayQuestionLong : TamptType.displayQuestion)
+                  .copyWith(color: c.textPrimary),
             ),
             const SizedBox(height: 18),
             for (final option in turn.options) ...[
