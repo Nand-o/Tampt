@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -145,8 +146,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     final width = MediaQuery.sizeOf(context).width;
     final gutter = width <= 360 ? 16.0 : 20.0;
-    return Scaffold(
-      backgroundColor: c.surfaceCanvas,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: c.surfaceCanvas,
       body: Column(
         children: [
           Expanded(
@@ -198,6 +201,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

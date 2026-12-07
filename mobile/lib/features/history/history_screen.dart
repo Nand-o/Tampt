@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,8 +58,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final c = context.tc;
     final items = _items;
-    return Scaffold(
-      backgroundColor: c.surfaceCanvas,
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: c.surfaceCanvas,
       body: SafeArea(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _ScreenHeader(
@@ -79,6 +83,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       ),
           ),
         ]),
+      ),
       ),
     );
   }

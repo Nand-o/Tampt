@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -177,7 +178,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
       ),
     );
-    return PopScope(canPop: !_deleting, child: page);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: PopScope(canPop: !_deleting, child: page),
+    );
   }
 }
 
