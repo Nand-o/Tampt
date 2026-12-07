@@ -7,7 +7,7 @@ class TamptDatabase {
   final Database db;
 
   static const fileName = 'tampt.db';
-  static const version = 1;
+  static const version = 2;
 
   static Future<TamptDatabase> open({DatabaseFactory? factory, String? path, bool singleInstance = true}) async {
     final f = factory ?? databaseFactory;
@@ -57,6 +57,9 @@ class TamptDatabase {
           PRIMARY KEY (session_id, position)
         )''');
       await db.execute('CREATE INDEX idx_sessions_updated ON sessions(updated_at DESC)');
+    }
+    if (from < 2 && to >= 2) {
+      await db.execute('ALTER TABLE sessions ADD COLUMN last_report_id TEXT');
     }
   }
 

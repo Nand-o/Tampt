@@ -121,8 +121,8 @@ class ComposeResponse {
 }
 
 enum ReportReason {
-  inaccurate('inaccurate', 'Tidak akurat atau mengarang fakta'),
   irrelevant('irrelevant', 'Tidak sesuai permintaan'),
+  inaccurate('inaccurate', 'Tidak akurat atau mengarang fakta'),
   offensive('offensive', 'Menyinggung atau tidak pantas'),
   harmful('harmful', 'Berbahaya'),
   personalInfo('personal_info', 'Ada informasi pribadi'),
