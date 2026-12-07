@@ -6,15 +6,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tampt/app.dart';
 import 'package:tampt/app_services.dart';
+import 'package:tampt/core/config.dart';
+import 'package:tampt/core/external_links.dart';
 import 'package:tampt/data/api/compose_api.dart';
 import 'package:tampt/data/settings_store.dart';
 
 import 'fakes.dart';
 
-Future<AppServices> testServices(ComposeApi api, {Map<String, Object> prefs = const {}}) async {
+Future<AppServices> testServices(
+  ComposeApi api, {
+  Map<String, Object> prefs = const {},
+  int requiredNoticeVersion = SettingsStore.currentNoticeVersion,
+  TamptLinks? links,
+  ExternalLinkLauncher? linkLauncher,
+}) async {
   SharedPreferences.setMockInitialValues(prefs);
-  final settings = await SettingsStore.load();
-  return AppServices(settings: settings, sessions: MemorySessionStore(), api: api);
+  final settings = await SettingsStore.load(requiredNoticeVersion: requiredNoticeVersion);
+  return AppServices(
+    settings: settings,
+    sessions: MemorySessionStore(),
+    api: api,
+    links: links,
+    linkLauncher: linkLauncher,
+  );
 }
 
 TamptApp testApp(AppServices services) => TamptApp(services: services);

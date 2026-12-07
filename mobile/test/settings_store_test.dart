@@ -41,4 +41,23 @@ void main() {
       expect(settings.homeDraft, draft);
     },
   );
+
+  test('kenaikan versi pemberitahuan data meminta persetujuan ulang', () async {
+    SharedPreferences.setMockInitialValues({'notice_version': 1});
+    final preferences = await SharedPreferences.getInstance();
+
+    final v1 = SettingsStore(preferences, requiredNoticeVersion: 1);
+    addTearDown(v1.dispose);
+    expect(v1.acceptedNoticeVersion, 1);
+    expect(v1.noticeAccepted, isTrue);
+
+    final v2 = SettingsStore(preferences, requiredNoticeVersion: 2);
+    addTearDown(v2.dispose);
+    expect(v2.noticeAccepted, isFalse);
+
+    await v2.acceptNotice();
+    expect(v2.acceptedNoticeVersion, 2);
+    expect(v2.noticeAccepted, isTrue);
+    expect(preferences.getInt('notice_version'), 2);
+  });
 }

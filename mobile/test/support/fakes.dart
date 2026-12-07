@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tampt/core/external_links.dart';
 import 'package:tampt/data/api/compose_api.dart';
 import 'package:tampt/data/db/tampt_database.dart';
 import 'package:tampt/data/models.dart';
@@ -130,4 +131,20 @@ class MemorySessionStore implements SessionStore {
 
   @override
   Future<void> deleteAll() async => _items.clear();
+}
+
+/// Pembuka tautan tiruan untuk menguji pemanggilan `url_launcher` dan jalur fallback.
+class FakeLinkLauncher implements ExternalLinkLauncher {
+  FakeLinkLauncher({this.result = true, this.onOpen});
+
+  bool result;
+  FutureOr<bool> Function(Uri uri)? onOpen;
+  final opened = <Uri>[];
+
+  @override
+  Future<bool> open(Uri uri) async {
+    opened.add(uri);
+    if (onOpen != null) return onOpen!(uri);
+    return result;
+  }
 }

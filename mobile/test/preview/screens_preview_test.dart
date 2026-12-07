@@ -5,6 +5,7 @@ library;
 // Jalankan: flutter test test/preview --update-goldens   → hasil di build/previews/
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tampt/core/config.dart';
 import 'package:tampt/data/api/compose_api.dart';
 import 'package:tampt/data/models.dart';
 
@@ -193,6 +194,40 @@ void main() {
       await t.tap(find.text('Lanjut'));
       await frames(t, 20);
       await shot(t, 'err01_$suffix');
+    });
+
+    testWidgets('DATA-01 & SET-04 $suffix', (t) async {
+      setPhoneSize(t);
+      t.view.padding = const FakeViewPadding(top: 88, bottom: 44);
+      final launcher = FakeLinkLauncher(result: false);
+      final services = await testServices(
+        ScriptedApi(result),
+        prefs: {if (dark) 'theme_mode': 'dark'},
+        links: TamptLinks.fromConfig(
+          privacyPolicyUrl: 'https://tampt.example.com/privasi',
+          supportEmail: 'dukungan@tampt.example.com',
+          release: true,
+        ),
+        linkLauncher: launcher,
+      );
+      await t.pumpWidget(testApp(services));
+      await frames(t);
+      await t.enterText(find.byType(TextField).first, 'Bantu aku belajar JOIN buat kuis.');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await frames(t);
+      await t.tap(find.text('Lanjut'));
+      await frames(t);
+      await shot(t, 'data01_$suffix');
+      await t.tap(find.text('Nanti saja'));
+      await frames(t);
+      await t.tap(find.byTooltip('Pengaturan'));
+      await frames(t);
+      await t.tap(find.text('Privasi & bantuan').last);
+      await frames(t);
+      await shot(t, 'set04_$suffix');
+      await t.tap(find.text('Baca kebijakan privasi lengkap'));
+      await frames(t);
+      await shot(t, 'set04_fallback_$suffix');
     });
   }
 }

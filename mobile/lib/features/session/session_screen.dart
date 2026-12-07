@@ -33,7 +33,9 @@ class SessionScreen extends StatelessWidget {
       create: (_) {
         final c = SessionController(repository: services.sessions, api: services.api);
         c.load(sessionId).then((s) {
-          if (autoStart && s != null && s.status == SessionStatus.draft) c.resume();
+          if (autoStart && s != null && s.status == SessionStatus.draft && services.settings.noticeAccepted) {
+            c.resume();
+          }
         });
         return c;
       },
@@ -42,9 +44,16 @@ class SessionScreen extends StatelessWidget {
   }
 }
 
-class _SessionBody extends StatelessWidget {
+class _SessionBody extends StatefulWidget {
   const _SessionBody({required this.sessionId});
   final String sessionId;
+
+  @override
+  State<_SessionBody> createState() => _SessionBodyState();
+}
+
+class _SessionBodyState extends State<_SessionBody> {
+  bool _checkingNotice = false;
 
   void _back(BuildContext context) {
     if (context.canPop()) {
@@ -52,6 +61,18 @@ class _SessionBody extends StatelessWidget {
     } else {
       context.go('/');
     }
+  }
+
+  Future<void> _runWithNotice(Future<void> Function() action) async {
+    if (_checkingNotice) return;
+    _checkingNotice = true;
+    try {
+      if (!await ensureDataNoticeAccepted(context)) return;
+    } finally {
+      _checkingNotice = false;
+    }
+    if (!mounted) return;
+    await action();
   }
 
   @override
@@ -67,7 +88,7 @@ class _SessionBody extends StatelessWidget {
         title: 'Gangguan penyimpanan',
         message: s == null ? 'Sesi belum bisa dibuka dari HP ini.' : 'Draf belum bisa disimpan di HP ini.',
         actionLabel: 'Coba lagi',
-        onAction: s == null ? () => c.load(sessionId) : c.resume,
+        onAction: s == null ? () => c.load(widget.sessionId) : () => _runWithNotice(c.resume),
         onBack: () => _back(context),
       );
     } else if (s == null) {
@@ -85,7 +106,7 @@ class _SessionBody extends StatelessWidget {
       body = ErrorView(
         error: c.error!,
         onBack: () => _back(context),
-        onRetry: c.resume,
+        onRetry: () => _runWithNotice(c.resume),
         onEditInput: () => _editIdea(context, c),
       );
     } else if (s.pendingAction != null) {
@@ -93,7 +114,7 @@ class _SessionBody extends StatelessWidget {
         title: 'Penyusunan terakhir belum selesai.',
         message: 'Idemu dan jawaban yang tersimpan akan dipakai saat kamu mencoba lagi.',
         actionLabel: 'Coba lagi',
-        onAction: c.resume,
+        onAction: () => _runWithNotice(c.resume),
         onLater: () => _back(context),
         onBack: () => _back(context),
       );
@@ -110,12 +131,15 @@ class _SessionBody extends StatelessWidget {
         onBack: () => _back(context),
         onMore: () => _clarifyMenu(context, c),
         onEditIdea: () => _editIdea(context, c),
+        onAnswer: (answer) => _runWithNotice(() => c.answer(answer)),
+        onSkip: () => _runWithNotice(c.skip),
+        onFinalizeNow: () => _runWithNotice(c.finalizeNow),
       );
     } else {
       body = DraftView(
         session: s,
         onBack: () => _back(context),
-        onContinue: c.resume,
+        onContinue: () => _runWithNotice(c.resume),
         onEdit: () => _editIdea(context, c),
       );
     }

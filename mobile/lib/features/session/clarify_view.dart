@@ -19,12 +19,18 @@ class ClarifyView extends StatefulWidget {
     required this.onBack,
     required this.onMore,
     required this.onEditIdea,
+    this.onAnswer,
+    this.onSkip,
+    this.onFinalizeNow,
   });
 
   final SessionController controller;
   final VoidCallback onBack;
   final VoidCallback onMore;
   final VoidCallback onEditIdea;
+  final ValueChanged<String>? onAnswer;
+  final VoidCallback? onSkip;
+  final VoidCallback? onFinalizeNow;
 
   @override
   State<ClarifyView> createState() => _ClarifyViewState();
@@ -111,7 +117,10 @@ class _ClarifyViewState extends State<ClarifyView> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  StagePill(label: 'Buat sekarang', onPressed: canFinalize ? c.finalizeNow : null),
+                  StagePill(
+                    label: 'Buat sekarang',
+                    onPressed: canFinalize ? (widget.onFinalizeNow ?? c.finalizeNow) : null,
+                  ),
                 ]),
         ),
         Expanded(
@@ -179,14 +188,14 @@ class _ClarifyViewState extends State<ClarifyView> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
             child: Row(children: [
-              SubtleTextButton(label: 'Lewati', onPressed: c.busy ? null : c.skip),
+              SubtleTextButton(label: 'Lewati', onPressed: c.busy ? null : (widget.onSkip ?? c.skip)),
               const Spacer(),
               SizedBox(
                 width: 220,
                 child: PrimaryButton(
                   label: 'Lanjut',
                   busy: c.busy,
-                  onPressed: canContinue ? () => c.answer(answer) : null,
+                  onPressed: canContinue ? () => (widget.onAnswer ?? c.answer)(answer) : null,
                 ),
               ),
             ]),
