@@ -38,8 +38,8 @@ class SessionBand extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: SizedBox(
-                height: 48,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
                 child: Row(
                   children: [
                     StageIconButton(icon: Symbols.arrow_back_rounded, tooltip: 'Kembali', onPressed: onBack),
@@ -68,7 +68,7 @@ class BandStatusText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Text(text, style: TamptType.data.copyWith(color: context.tc.textOnStageMuted), overflow: TextOverflow.ellipsis);
+      Text(text, textAlign: TextAlign.center, style: TamptType.data.copyWith(color: context.tc.textOnStageMuted));
 }
 
 /// Pil status hasil di band: Siap digunakan / Perlu dilengkapi.
@@ -91,9 +91,11 @@ class BandStatusPill extends StatelessWidget {
           Icon(ready ? Symbols.check_circle_rounded : Symbols.edit_note_rounded,
               size: 18, color: ready ? c.accentDot : c.feedbackAttentionOnStage),
           const SizedBox(width: 6),
-          Text(
-            ready ? 'Siap digunakan' : 'Perlu dilengkapi',
-            style: TamptType.labelButton.copyWith(color: ready ? c.textOnStage : c.feedbackAttentionOnStage),
+          Flexible(
+            child: Text(
+              ready ? 'Siap digunakan' : 'Perlu dilengkapi',
+              style: TamptType.labelButton.copyWith(color: ready ? c.textOnStage : c.feedbackAttentionOnStage),
+            ),
           ),
         ]),
       ),

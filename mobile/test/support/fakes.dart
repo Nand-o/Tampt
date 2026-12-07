@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tampt/core/external_links.dart';
 import 'package:tampt/data/api/compose_api.dart';
 import 'package:tampt/data/db/tampt_database.dart';
 import 'package:tampt/data/models.dart';
@@ -33,6 +34,7 @@ class ScriptedApi implements ComposeApi {
   Responder responder;
   final requests = <ComposeRequest>[];
   final reports = <Map<String, Object?>>[];
+  FutureOr<String> Function()? reportReply;
 
   @override
   Future<ComposeResponse> compose(ComposeRequest req) async {
@@ -55,7 +57,7 @@ class ScriptedApi implements ComposeApi {
       'reason': reason,
       'excerpt': excerpt,
     });
-    return 'rep-test';
+    return reportReply == null ? 'rep-test' : await reportReply!();
   }
 }
 
@@ -105,7 +107,10 @@ class MemorySessionStore implements SessionStore {
   @override
   Future<bool> save(Session s, {bool allowCreate = false}) async {
     if (!_items.containsKey(s.id) && !allowCreate) return false;
-    _items[s.id] = s;
+    final storedId = _items[s.id]?.lastReportId;
+    _items[s.id] = storedId == null || storedId == s.lastReportId
+        ? s
+        : s.copyWith(lastReportId: storedId, updatedAt: s.updatedAt);
     return true;
   }
 
@@ -117,6 +122,7 @@ class MemorySessionStore implements SessionStore {
     if (values.containsKey('draft_answer')) next = next.copyWith(draftAnswer: values['draft_answer'] as String?);
     if (values.containsKey('edited_prompt')) next = next.copyWith(editedPrompt: values['edited_prompt'] as String?);
     if (values.containsKey('depth')) next = next.copyWith(depth: Depth.fromWire(values['depth'] as String?));
+    if (values.containsKey('last_report_id')) next = next.copyWith(lastReportId: values['last_report_id'] as String);
     _items[id] = next;
   }
 
@@ -125,4 +131,20 @@ class MemorySessionStore implements SessionStore {
 
   @override
   Future<void> deleteAll() async => _items.clear();
+}
+
+/// Pembuka tautan tiruan untuk menguji pemanggilan `url_launcher` dan jalur fallback.
+class FakeLinkLauncher implements ExternalLinkLauncher {
+  FakeLinkLauncher({this.result = true, this.onOpen});
+
+  bool result;
+  FutureOr<bool> Function(Uri uri)? onOpen;
+  final opened = <Uri>[];
+
+  @override
+  Future<bool> open(Uri uri) async {
+    opened.add(uri);
+    if (onOpen != null) return onOpen!(uri);
+    return result;
+  }
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,8 +58,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final c = context.tc;
     final items = _items;
-    return Scaffold(
-      backgroundColor: c.surfaceCanvas,
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: c.surfaceCanvas,
       body: SafeArea(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _ScreenHeader(
@@ -79,6 +83,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       ),
           ),
         ]),
+      ),
       ),
     );
   }
@@ -156,14 +161,9 @@ class _HistoryTile extends StatelessWidget {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
               padding: const EdgeInsets.only(top: 7, right: 14),
-              child: Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: done ? dotColor : Colors.transparent,
-                  border: Border.all(color: done ? dotColor : c.accentStrong, width: 1.5),
-                ),
+              child: _StatusDot(
+                status: s.status,
+                color: done ? dotColor : c.accentStrong,
               ),
             ),
             Expanded(
@@ -192,6 +192,39 @@ class _HistoryTile extends StatelessWidget {
             ),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+class _StatusDot extends StatelessWidget {
+  const _StatusDot({required this.status, required this.color});
+  final SessionStatus status;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = status == SessionStatus.completed;
+    final clarifying = status == SessionStatus.clarifying;
+    return ClipOval(
+      child: Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: done ? color : Colors.transparent,
+          border: Border.all(color: color, width: 1.5),
+        ),
+        child: clarifying
+            ? Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: 0.5,
+                  heightFactor: 1,
+                  child: ColoredBox(color: color),
+                ),
+              )
+            : null,
       ),
     );
   }

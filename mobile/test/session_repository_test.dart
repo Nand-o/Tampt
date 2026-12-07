@@ -136,6 +136,33 @@ void main() {
     expect(completed.turns.last.answer, answer);
   });
 
+  test('revisi sesi bertahan setelah file SQLite dibuka ulang', () async {
+    final initial = _draft('sesi-revisi').copyWith(
+      status: SessionStatus.completed,
+      generatedResult: const ComposeResult(prompt: 'Prompt lama', readiness: Readiness.ready),
+      editedPrompt: 'Prompt yang diedit',
+    );
+    await repository.save(initial, allowCreate: true);
+    final api = ScriptedApi(question);
+    final controller = SessionController(repository: repository, api: api);
+    addTearDown(controller.dispose);
+    await controller.load(initial.id);
+    expect(await controller.reviseAnswer(1, 'Ringkasan graf'), isTrue);
+
+    await reopen();
+    final restarted = SessionController(repository: repository, api: api);
+    addTearDown(restarted.dispose);
+    final restored = (await restarted.load(initial.id))!;
+    expect(restored.revision, initial.revision + 1);
+    expect(restored.status, SessionStatus.draft);
+    expect(restored.turns.single.answer, 'Ringkasan graf');
+    expect(restored.generatedResult, isNull);
+    expect(restored.editedPrompt, isNull);
+    expect(api.requests, isEmpty);
+    await restarted.resume();
+    expect(api.requests.single.turns.single.answer, 'Ringkasan graf');
+  });
+
   test('hasil asli dan edit verbatim bertahan dan riwayat mengikuti waktu perubahan', () async {
     const original = ComposeResult(
       prompt: 'Latihan graf\n[[TOPIK]]',

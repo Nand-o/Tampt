@@ -14,26 +14,36 @@ import '../../data/session_repository.dart';
 /// - Respons diterima hanya bila requestId dan revisi draf masih sama (respons lama diabaikan).
 /// - Aksi yang gagal disimpan sebagai [PendingAction] agar bisa dicoba lagi, termasuk setelah restart.
 class SessionController extends ChangeNotifier {
-  SessionController({required SessionStore repository, required ComposeApi api, Uuid? uuid})
-      : _repo = repository,
+  SessionController({
+    required SessionStore repository,
+    required ComposeApi api,
+    Uuid? uuid,
+    DateTime Function()? clock,
+  })  : _repo = repository,
         _api = api, // ignore: prefer_initializing_formals
-        _uuid = uuid ?? const Uuid();
+        _uuid = uuid ?? const Uuid(),
+        _clock = clock ?? DateTime.now;
 
   final SessionStore _repo;
   final ComposeApi _api;
   final Uuid _uuid;
+  final DateTime Function() _clock;
 
   Session? _session;
   Session? get session => _session;
 
   bool _busy = false;
   bool get busy => _busy;
+  bool _revising = false;
 
   ComposeIntent? _busyIntent;
   ComposeIntent? get busyIntent => _busyIntent;
 
   ApiException? _error;
   ApiException? get error => _error;
+
+  DateTime? _errorAt;
+  DateTime? get errorAt => _errorAt;
 
   bool _storageFailed = false;
   bool get storageFailed => _storageFailed;
@@ -68,6 +78,7 @@ class SessionController extends ChangeNotifier {
     await _repo.save(s, allowCreate: true);
     _session = s;
     _error = null;
+    _errorAt = null;
     _notify();
     await _run(const PendingAction(intent: ComposeIntent.next));
     return _session ?? s;
@@ -109,6 +120,7 @@ class SessionController extends ChangeNotifier {
     _loadToken = null;
     _session = null;
     _error = null;
+    _errorAt = null;
     _storageFailed = false;
     _busy = false;
     _busyIntent = null;
@@ -119,7 +131,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> setDraftAnswer(String text) async {
     final s = _session;
-    if (s == null) return;
+    if (s == null || _revising) return;
     _session = s.copyWith(draftAnswer: text.isEmpty ? null : text);
     await _repo.patch(s.id, {'draft_answer': text.isEmpty ? null : text});
   }
@@ -160,7 +172,7 @@ class SessionController extends ChangeNotifier {
   /// Ubah kedalaman tanpa memicu request. Berlaku pada aksi berikutnya (UC-02).
   Future<bool> setDepth(Depth depth) async {
     final s = _session;
-    if (s == null || _busy) return false;
+    if (s == null || _busy || _revising) return false;
     _session = s.copyWith(depth: depth);
     await _repo.patch(s.id, {'depth': depth.wire});
     _notify();
@@ -187,8 +199,7 @@ class SessionController extends ChangeNotifier {
         answer: t,
       ),
     ];
-    await _branch(s.copyWith(turns: kept));
-    return true;
+    return _branch(s, s.copyWith(turns: kept));
   }
 
   /// Revisi input awal atau tujuan: semua turn turunan dibuang setelah konfirmasi di UI.
@@ -197,20 +208,17 @@ class SessionController extends ChangeNotifier {
     if (s == null || _busy) return false;
     final text = (input ?? s.initialInput).trim();
     if (text.isEmpty || countChars(text) > AppConfig.maxInputChars) return false;
-    await _branch(s.copyWith(
+    return _branch(s, s.copyWith(
       initialInput: text,
       purpose: purpose ?? s.purpose,
       purposeResolved: null,
       turns: const [],
     ));
-    return true;
   }
 
-  Future<void> _branch(Session next) async {
-    _activeRequestId = null;
-    _error = null;
-    _storageFailed = false;
-    _session = next.copyWith(
+  Future<bool> _branch(Session previous, Session next) async {
+    if (_revising) return false;
+    final revised = next.copyWith(
       revision: next.revision + 1,
       status: SessionStatus.draft,
       pendingQuestion: null,
@@ -219,13 +227,26 @@ class SessionController extends ChangeNotifier {
       editedPrompt: null,
       pendingAction: null,
     );
-    await _repo.save(_session!);
+    _revising = true;
+    try {
+      if (!await _repo.save(revised) || !identical(_session, previous) || _disposed) return false;
+    } catch (_) {
+      return false;
+    } finally {
+      _revising = false;
+    }
+    _activeRequestId = null;
+    _error = null;
+    _errorAt = null;
+    _storageFailed = false;
+    _session = revised;
     _notify();
+    return true;
   }
 
   Future<void> updateEditedPrompt(String text) async {
     final s = _session;
-    if (s == null || s.generatedResult == null) return;
+    if (s == null || s.generatedResult == null || _revising) return;
     final value = text == s.generatedResult!.prompt ? null : text;
     _session = s.copyWith(editedPrompt: value);
     await _repo.patch(s.id, {'edited_prompt': value});
@@ -234,6 +255,7 @@ class SessionController extends ChangeNotifier {
 
   void dismissError() {
     _error = null;
+    _errorAt = null;
     _notify();
   }
 
@@ -244,7 +266,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> _run(PendingAction action) async {
     final s = _session;
-    if (s == null || _busy || !_canSendAction(action)) return;
+    if (s == null || _busy || _revising || !_canSendAction(action)) return;
     // Kunci segera (sebelum await apa pun) agar ketukan ganda tidak lolos.
     final requestId = _uuid.v4();
     final revision = s.revision;
@@ -252,6 +274,7 @@ class SessionController extends ChangeNotifier {
     _busy = true;
     _busyIntent = action.intent;
     _error = null;
+    _errorAt = null;
     _storageFailed = false;
 
     final turns = [...s.turns];
@@ -337,6 +360,7 @@ class SessionController extends ChangeNotifier {
         _error = e is ApiException
             ? e
             : const ApiException(ApiFailureKind.model, 'UNKNOWN', 'Terjadi kesalahan tak terduga.');
+        _errorAt = _clock();
       }
     } finally {
       if (_activeRequestId == requestId) {

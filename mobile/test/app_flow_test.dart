@@ -643,7 +643,7 @@ void main() {
   testWidgets('gagal membaca sesi dapat dicoba lagi tanpa otomatis mengirim draf', (t) async {
     setPhoneSize(t);
     final api = ScriptedApi(untilLimit);
-    final settings = (await testServices(api)).settings;
+    final settings = (await testServices(api, prefs: {'notice_version': 1})).settings;
     final sessions = _FlakySessionStore()..canRead = false;
     await _seedHistory(sessions);
     await t.pumpWidget(testApp(AppServices(settings: settings, sessions: sessions, api: api)));
