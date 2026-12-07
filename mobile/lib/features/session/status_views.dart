@@ -114,6 +114,7 @@ class SessionRecoveryView extends StatelessWidget {
     required this.onAction,
     required this.onBack,
     this.onLater,
+    this.localNote,
   });
 
   final String title;
@@ -122,28 +123,39 @@ class SessionRecoveryView extends StatelessWidget {
   final VoidCallback onAction;
   final VoidCallback onBack;
   final VoidCallback? onLater;
+  final String? localNote;
 
   @override
-  Widget build(BuildContext context) => _StageLayout(
-        onBack: onBack,
-        dots: const TitikSusun(state: TitikState.disconnected, seed: 42),
-        label: title,
-        message: message,
-        actions: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            PrimaryButton(label: actionLabel, onPressed: onAction),
-            if (onLater != null) ...[
-              const SizedBox(height: 4),
-              Center(child: SubtleTextButton(label: 'Nanti', onPressed: onLater)),
-            ],
+  Widget build(BuildContext context) {
+    final c = context.tc;
+    return _StageLayout(
+      onBack: onBack,
+      dots: const TitikSusun(state: TitikState.disconnected, seed: 42, semanticsLabel: 'Terputus'),
+      label: title,
+      message: message,
+      body: localNote == null
+          ? null
+          : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Symbols.verified_user_rounded, size: 18, color: c.accentStrong),
+              const SizedBox(width: 8),
+              Expanded(child: Text(localNote!, style: TamptType.support.copyWith(color: c.textSecondary))),
+            ]),
+      actions: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PrimaryButton(label: actionLabel, onPressed: onAction),
+          if (onLater != null) ...[
+            const SizedBox(height: 4),
+            Center(child: SubtleTextButton(label: 'Nanti', onPressed: onLater)),
           ],
-        ),
-      );
+        ],
+      ),
+    );
+  }
 }
 
-/// ERR-01..04 · Gangguan saat menyusun. Konteks lokal tetap aman.
+/// ERR-01..04 dan generasi dimatikan · Gangguan saat menyusun. Konteks lokal tetap aman.
 class ErrorView extends StatelessWidget {
   const ErrorView({
     super.key,
@@ -151,36 +163,132 @@ class ErrorView extends StatelessWidget {
     required this.onBack,
     required this.onRetry,
     required this.onEditInput,
+    this.errorAt,
+    this.onHelp,
+    this.onOpenHistory,
   });
 
   final ApiException error;
   final VoidCallback onBack;
   final VoidCallback onRetry;
   final VoidCallback onEditInput;
+  final DateTime? errorAt;
+  final VoidCallback? onHelp;
+  final VoidCallback? onOpenHistory;
+
+  /// Format jam coba lagi dalam waktu lokal (`HH.mm`), dibulatkan naik bila masih pada menit yang sama.
+  static String formatRetryLocalTime(DateTime base, Duration retryAfter) {
+    final localBase = base.toLocal();
+    var target = localBase.add(retryAfter);
+    if (retryAfter > Duration.zero &&
+        target.year == localBase.year &&
+        target.month == localBase.month &&
+        target.day == localBase.day &&
+        target.hour == localBase.hour &&
+        target.minute == localBase.minute) {
+      target = target.add(const Duration(minutes: 1));
+    }
+    final h = target.hour.toString().padLeft(2, '0');
+    final m = target.minute.toString().padLeft(2, '0');
+    return '$h.$m';
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.tc;
+    final hasRetryAfter = error.retryAfter != null && error.retryAfter! > Duration.zero;
     final (label, message) = switch (error.kind) {
       ApiFailureKind.offline => ('Gangguan koneksi', 'Koneksi terputus. Idemu tetap tersimpan di HP ini.'),
       ApiFailureKind.timeout => ('Terlalu lama', 'Penyusunan terlalu lama. Idemu tetap tersimpan.'),
       ApiFailureKind.quota => (
           'Batas kuota',
-          error.retryAfter != null
-              ? 'Batas penyusunan tercapai. Coba lagi dalam ${_duration(error.retryAfter!)}.'
+          hasRetryAfter
+              ? 'Batas penyusunan tercapai. Coba lagi pukul '
+                  '${formatRetryLocalTime(errorAt ?? DateTime.now(), error.retryAfter!)}.'
               : 'Batas penyusunan tercapai. Coba lagi nanti.'
         ),
-      ApiFailureKind.blocked => ('Permintaan ditolak', 'Permintaan ini belum bisa diproses. Ubah idemu, lalu coba lagi.'),
+      ApiFailureKind.blocked => (
+          'Permintaan ditolak',
+          'Permintaan ini belum bisa diproses. Ubah idemu, lalu coba lagi.',
+        ),
       ApiFailureKind.access => ('Akses belum terverifikasi', 'Tampt belum bisa memverifikasi aplikasi ini.'),
       ApiFailureKind.invalid => (
           error.code == 'PAYLOAD_TOO_LARGE' ? 'Permintaan terlalu besar' : 'Permintaan tidak valid',
-          error.message,
+          error.message.trim().isNotEmpty
+              ? error.message
+              : 'Permintaan ini belum bisa diproses. Ubah permintaanmu lalu coba lagi.',
         ),
-      ApiFailureKind.disabled => ('Sedang dihentikan', 'Penyusunan sedang dihentikan sementara. Coba lagi nanti.'),
+      ApiFailureKind.disabled => (
+          'Sedang dihentikan',
+          'Penyusunan prompt sedang dihentikan sementara oleh server. '
+              'Riwayat, editor, dan salin prompt tetap bisa digunakan.',
+        ),
       ApiFailureKind.model when error.code == 'BAD_RESPONSE' => ('Gangguan respons', error.message),
+      ApiFailureKind.model when error.code == 'MODEL_INVALID_OUTPUT' => (
+          'Hasil belum lengkap',
+          'Model memberi jawaban yang tidak lengkap. Idemu tetap tersimpan.',
+        ),
       ApiFailureKind.model => ('Hasil belum lengkap', 'Layanan sedang bermasalah. Idemu tetap tersimpan.'),
     };
-    final editFirst = error.kind == ApiFailureKind.blocked || error.kind == ApiFailureKind.invalid;
+
+    final Widget actions = switch (error.kind) {
+      ApiFailureKind.blocked || ApiFailureKind.invalid => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PrimaryButton(label: 'Ubah permintaan', onPressed: onEditInput),
+            const SizedBox(height: 4),
+            Center(child: SubtleTextButton(label: 'Coba lagi', onPressed: onRetry)),
+          ],
+        ),
+      ApiFailureKind.access => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PrimaryButton(label: 'Coba lagi', icon: Symbols.refresh_rounded, onPressed: onRetry),
+            if (onHelp != null) ...[
+              const SizedBox(height: 4),
+              Center(child: SubtleTextButton(label: 'Bantuan', onPressed: onHelp)),
+            ],
+          ],
+        ),
+      ApiFailureKind.disabled => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (onOpenHistory != null) ...[
+              PrimaryButton(label: 'Buka Riwayat', icon: Symbols.history_rounded, onPressed: onOpenHistory),
+              const SizedBox(height: 4),
+              Center(child: SubtleTextButton(label: 'Coba lagi', onPressed: onRetry)),
+            ] else
+              PrimaryButton(label: 'Coba lagi', icon: Symbols.refresh_rounded, onPressed: onRetry),
+          ],
+        ),
+      ApiFailureKind.quota => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PrimaryButton(label: 'Coba lagi', icon: Symbols.refresh_rounded, onPressed: onRetry),
+            const SizedBox(height: 4),
+            Center(
+              child: SubtleTextButton(
+                label: onOpenHistory != null ? 'Buka Riwayat' : 'Ubah permintaan',
+                onPressed: onOpenHistory ?? onEditInput,
+              ),
+            ),
+          ],
+        ),
+      ApiFailureKind.offline || ApiFailureKind.timeout || ApiFailureKind.model => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PrimaryButton(label: 'Coba lagi', icon: Symbols.refresh_rounded, onPressed: onRetry),
+            const SizedBox(height: 4),
+            Center(child: SubtleTextButton(label: 'Ubah permintaan', onPressed: onEditInput)),
+          ],
+        ),
+    };
+
     return _StageLayout(
       onBack: onBack,
       dots: const TitikSusun(state: TitikState.disconnected, seed: 42, semanticsLabel: 'Terputus'),
@@ -194,26 +302,8 @@ class ErrorView extends StatelessWidget {
               style: TamptType.support.copyWith(color: c.textSecondary)),
         ),
       ]),
-      actions: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (editFirst)
-          PrimaryButton(label: 'Ubah permintaan', onPressed: onEditInput)
-        else
-          PrimaryButton(label: 'Coba lagi', icon: Symbols.refresh_rounded, onPressed: onRetry),
-        const SizedBox(height: 4),
-        Center(
-          child: SubtleTextButton(
-            label: editFirst ? 'Coba lagi' : 'Ubah permintaan',
-            onPressed: editFirst ? onRetry : onEditInput,
-          ),
-        ),
-      ]),
+      actions: actions,
     );
-  }
-
-  static String _duration(Duration d) {
-    if (d.inHours >= 1) return '${d.inHours} jam';
-    if (d.inMinutes >= 1) return '${d.inMinutes} menit';
-    return '${d.inSeconds} detik';
   }
 }
 

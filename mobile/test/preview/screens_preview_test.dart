@@ -229,5 +229,73 @@ void main() {
       await frames(t);
       await shot(t, 'set04_fallback_$suffix');
     });
+
+    testWidgets('ERR-02..05 & disabled $suffix', (t) async {
+      setPhoneSize(t);
+      t.view.padding = const FakeViewPadding(top: 88, bottom: 44);
+      DateTime fixedClock() => DateTime(2026, 12, 5, 14, 28, 30);
+
+      for (final (name, failure) in [
+        (
+          'err02',
+          const ApiException(
+            ApiFailureKind.quota,
+            'RATE_LIMITED',
+            'Batas pemakaian hari ini tercapai.',
+            retryAfter: Duration(seconds: 90),
+          ),
+        ),
+        (
+          'err03',
+          const ApiException(ApiFailureKind.blocked, 'CONTENT_BLOCKED', 'Permintaan ditolak.'),
+        ),
+        (
+          'err04',
+          const ApiException(ApiFailureKind.access, 'APP_CHECK_REQUIRED', 'Akses belum terverifikasi.'),
+        ),
+        (
+          'err_disabled',
+          const ApiException(ApiFailureKind.disabled, 'GENERATION_DISABLED', 'Penyusunan dihentikan.'),
+        ),
+      ]) {
+        final services = await testServices(
+          ScriptedApi((_) => throw failure),
+          prefs: prefs,
+          clock: fixedClock,
+        );
+        await t.pumpWidget(testApp(services));
+        await frames(t);
+        await t.enterText(find.byType(TextField).first, 'Bantu aku belajar JOIN buat kuis.');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await t.tap(find.text('Lanjut'));
+        await frames(t, 16);
+        await shot(t, '${name}_$suffix');
+        await t.pumpWidget(const SizedBox.shrink());
+      }
+
+      final pendingServices = await testServices(ScriptedApi(result), prefs: prefs, clock: fixedClock);
+      final now = DateTime(2026, 12, 5, 14, 28);
+      await pendingServices.sessions.save(
+        Session(
+          id: 'preview-err05',
+          initialInput: 'Bantu aku belajar JOIN buat kuis.',
+          purpose: Purpose.learning,
+          depth: Depth.balanced,
+          status: SessionStatus.draft,
+          revision: 0,
+          pendingAction: const PendingAction(intent: ComposeIntent.next),
+          createdAt: now,
+          updatedAt: now,
+        ),
+        allowCreate: true,
+      );
+      await t.pumpWidget(testApp(pendingServices));
+      await frames(t);
+      await t.tap(find.text('Riwayat'));
+      await frames(t);
+      await t.tap(find.text('Bantu aku belajar JOIN buat kuis.'));
+      await frames(t);
+      await shot(t, 'err05_$suffix');
+    });
   }
 }

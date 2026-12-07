@@ -14,14 +14,20 @@ import '../../data/session_repository.dart';
 /// - Respons diterima hanya bila requestId dan revisi draf masih sama (respons lama diabaikan).
 /// - Aksi yang gagal disimpan sebagai [PendingAction] agar bisa dicoba lagi, termasuk setelah restart.
 class SessionController extends ChangeNotifier {
-  SessionController({required SessionStore repository, required ComposeApi api, Uuid? uuid})
-      : _repo = repository,
+  SessionController({
+    required SessionStore repository,
+    required ComposeApi api,
+    Uuid? uuid,
+    DateTime Function()? clock,
+  })  : _repo = repository,
         _api = api, // ignore: prefer_initializing_formals
-        _uuid = uuid ?? const Uuid();
+        _uuid = uuid ?? const Uuid(),
+        _clock = clock ?? DateTime.now;
 
   final SessionStore _repo;
   final ComposeApi _api;
   final Uuid _uuid;
+  final DateTime Function() _clock;
 
   Session? _session;
   Session? get session => _session;
@@ -35,6 +41,9 @@ class SessionController extends ChangeNotifier {
 
   ApiException? _error;
   ApiException? get error => _error;
+
+  DateTime? _errorAt;
+  DateTime? get errorAt => _errorAt;
 
   bool _storageFailed = false;
   bool get storageFailed => _storageFailed;
@@ -69,6 +78,7 @@ class SessionController extends ChangeNotifier {
     await _repo.save(s, allowCreate: true);
     _session = s;
     _error = null;
+    _errorAt = null;
     _notify();
     await _run(const PendingAction(intent: ComposeIntent.next));
     return _session ?? s;
@@ -110,6 +120,7 @@ class SessionController extends ChangeNotifier {
     _loadToken = null;
     _session = null;
     _error = null;
+    _errorAt = null;
     _storageFailed = false;
     _busy = false;
     _busyIntent = null;
@@ -226,6 +237,7 @@ class SessionController extends ChangeNotifier {
     }
     _activeRequestId = null;
     _error = null;
+    _errorAt = null;
     _storageFailed = false;
     _session = revised;
     _notify();
@@ -243,6 +255,7 @@ class SessionController extends ChangeNotifier {
 
   void dismissError() {
     _error = null;
+    _errorAt = null;
     _notify();
   }
 
@@ -261,6 +274,7 @@ class SessionController extends ChangeNotifier {
     _busy = true;
     _busyIntent = action.intent;
     _error = null;
+    _errorAt = null;
     _storageFailed = false;
 
     final turns = [...s.turns];
@@ -346,6 +360,7 @@ class SessionController extends ChangeNotifier {
         _error = e is ApiException
             ? e
             : const ApiException(ApiFailureKind.model, 'UNKNOWN', 'Terjadi kesalahan tak terduga.');
+        _errorAt = _clock();
       }
     } finally {
       if (_activeRequestId == requestId) {

@@ -13,14 +13,17 @@ class AppServices {
     required this.api,
     TamptLinks? links,
     ExternalLinkLauncher? linkLauncher,
+    DateTime Function()? clock,
   })  : links = links ?? AppConfig.links,
-        linkLauncher = linkLauncher ?? const UrlLauncherService();
+        linkLauncher = linkLauncher ?? const UrlLauncherService(),
+        clock = clock ?? DateTime.now;
 
   final SettingsStore settings;
   final SessionStore sessions;
   final ComposeApi api;
   final TamptLinks links;
   final ExternalLinkLauncher linkLauncher;
+  final DateTime Function() clock;
 
   Future<void> deleteLocalData() async {
     await sessions.deleteAll();
