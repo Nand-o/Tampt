@@ -89,25 +89,65 @@ def user_payload(req: ComposeRequest, allow_question: bool) -> str:
     return "<data_pengguna>\n" + json.dumps(data, ensure_ascii=False) + "\n</data_pengguna>"
 
 
+_MIN_SERVER_TIMEOUT_SECONDS = 10
+_DEFAULT_MAX_OUTPUT_TOKENS = 4096
+
+
+def _build_http_options(timeout_seconds: float) -> types.HttpOptions:
+    """Bangun HttpOptions agar timeout klien <10 dtk tidak ditolak API v1 (min 10 dtk)."""
+    timeout_ms = max(1, int(round(timeout_seconds * 1000)))
+    if timeout_seconds < _MIN_SERVER_TIMEOUT_SECONDS:
+        return types.HttpOptions(
+            timeout=timeout_ms,
+            headers={"X-Server-Timeout": str(_MIN_SERVER_TIMEOUT_SECONDS)},
+        )
+    return types.HttpOptions(timeout=timeout_ms)
+
+
+def _resolve_thinking_config(model: str, thinking_level: str | None) -> types.ThinkingConfig | None:
+    """Atur tingkat thinking agar token pikiran tidak menghabiskan jatah JSON keluaran."""
+    raw = (thinking_level or "").strip().lower()
+    if raw == "default":
+        return None
+    if not raw:
+        normalized = model.removeprefix("models/").lower()
+        raw = "low" if normalized.startswith("gemini-3") else ""
+    if not raw:
+        return None
+    level = getattr(types.ThinkingLevel, raw.upper(), None)
+    if level is None:
+        raise ValueError(f"GEMINI_THINKING_LEVEL tidak dikenal: {thinking_level!r}")
+    return types.ThinkingConfig(thinking_level=level)
+
+
 class GeminiProvider:
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str, timeout_seconds: float = 25.0, max_output_tokens: int = 2048):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        timeout_seconds: float = 25.0,
+        max_output_tokens: int = _DEFAULT_MAX_OUTPUT_TOKENS,
+        thinking_level: str | None = None,
+    ):
         self.model = model
         self._max_tokens = max_output_tokens
-        self._client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
-        )
+        self._thinking_config = _resolve_thinking_config(model, thinking_level)
+        self._http_options = _build_http_options(timeout_seconds)
+        self._client = genai.Client(api_key=api_key, http_options=self._http_options)
 
     def compose(self, req: ComposeRequest, allow_question: bool) -> Draft:
-        config = types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_mime_type="application/json",
-            response_json_schema=response_schema(allow_question),
-            max_output_tokens=self._max_tokens,
-            temperature=0.3,
-        )
+        config_kwargs: dict = {
+            "system_instruction": SYSTEM_INSTRUCTION,
+            "response_mime_type": "application/json",
+            "response_json_schema": response_schema(allow_question),
+            "max_output_tokens": self._max_tokens,
+            "temperature": 0.3,
+        }
+        if self._thinking_config is not None:
+            config_kwargs["thinking_config"] = self._thinking_config
+        config = types.GenerateContentConfig(**config_kwargs)
         try:
             resp = self._client.models.generate_content(
                 model=self.model, contents=user_payload(req, allow_question), config=config
