@@ -10,6 +10,8 @@ class Settings:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.1-flash-lite"
     gemini_timeout_seconds: float = 25.0
+    gemini_max_output_tokens: int = 4096
+    gemini_thinking_level: str = ""
     app_key: str = ""
     daily_limit_global: int = 120
     daily_limit_install: int = 24
@@ -24,6 +26,8 @@ class Settings:
             gemini_api_key=env("GEMINI_API_KEY", "").strip(),
             gemini_model=env("GEMINI_MODEL", cls.gemini_model).strip(),
             gemini_timeout_seconds=float(env("GEMINI_TIMEOUT_SECONDS", "25")),
+            gemini_max_output_tokens=int(env("GEMINI_MAX_OUTPUT_TOKENS", "4096")),
+            gemini_thinking_level=env("GEMINI_THINKING_LEVEL", "").strip(),
             app_key=env("TAMPT_APP_KEY", "").strip(),
             daily_limit_global=int(env("TAMPT_DAILY_LIMIT_GLOBAL", "120")),
             daily_limit_install=int(env("TAMPT_DAILY_LIMIT_INSTALL", "24")),

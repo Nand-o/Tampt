@@ -33,7 +33,13 @@ def make_provider(settings: Settings) -> Provider:
             raise RuntimeError("TAMPT_PROVIDER=gemini membutuhkan GEMINI_API_KEY")
         from .providers.gemini import GeminiProvider
 
-        return GeminiProvider(settings.gemini_api_key, settings.gemini_model, settings.gemini_timeout_seconds)
+        return GeminiProvider(
+            settings.gemini_api_key,
+            settings.gemini_model,
+            settings.gemini_timeout_seconds,
+            max_output_tokens=settings.gemini_max_output_tokens,
+            thinking_level=settings.gemini_thinking_level or None,
+        )
     return FakeProvider()
 
 

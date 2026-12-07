@@ -111,3 +111,37 @@ def test_user_text_is_wrapped_as_data():
 
 def test_schema_with_questions_allowed():
     assert set(response_schema(True)["properties"]["kind"]["enum"]) == {"question", "result"}
+
+
+def test_short_timeout_clamps_server_deadline_header_f26():
+    short = GeminiProvider("dummy-key", "gemini-3.5-flash", timeout_seconds=1.0)
+    assert short._http_options.timeout == 1000
+    assert (short._http_options.headers or {}).get("X-Server-Timeout") == "10"
+
+    normal = GeminiProvider("dummy-key", "gemini-3.5-flash", timeout_seconds=25.0)
+    assert normal._http_options.timeout == 25000
+    assert not (normal._http_options.headers or {}).get("X-Server-Timeout")
+
+
+def test_gemini3_uses_low_thinking_and_4096_max_tokens_f25():
+    models = FakeModels(make_resp({"purposeResolved": "learning", "kind": "result", "result": {
+        "prompt": "Ringkas.", "readiness": "ready", "unresolved": [], "refinements": []}}))
+    p = GeminiProvider("dummy-key", "gemini-3.5-flash")
+    p._client = SimpleNamespace(models=models)
+    p.compose(REQ, allow_question=False)
+    cfg = models.last["config"]
+    assert cfg.max_output_tokens == 4096
+    assert cfg.thinking_config is not None
+    assert str(cfg.thinking_config.thinking_level).endswith("LOW")
+
+
+def test_thinking_level_default_disables_override_and_rejects_unknown():
+    models = FakeModels(make_resp({"purposeResolved": "learning", "kind": "result", "result": {
+        "prompt": "Ringkas.", "readiness": "ready", "unresolved": [], "refinements": []}}))
+    p = GeminiProvider("dummy-key", "gemini-3.5-flash", thinking_level="default")
+    p._client = SimpleNamespace(models=models)
+    p.compose(REQ, allow_question=False)
+    assert models.last["config"].thinking_config is None
+
+    with pytest.raises(ValueError):
+        GeminiProvider("dummy-key", "gemini-3.5-flash", thinking_level="invalid")
