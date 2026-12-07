@@ -13,6 +13,7 @@ import '../../data/models.dart';
 import '../home/home_sheets.dart';
 import 'clarify_view.dart';
 import 'result_view.dart';
+import 'revision_view.dart';
 import 'session_controller.dart';
 import 'status_views.dart';
 
@@ -131,6 +132,12 @@ class _SessionBody extends StatelessWidget {
       title: 'Opsi sesi',
       builder: (ctx) => Column(children: [
         ChoiceSlab(
+          label: 'Tinjau jawabanmu',
+          leadingIcon: Symbols.history_edu_rounded,
+          onTap: () => Navigator.pop(ctx, 'review'),
+        ),
+        const SizedBox(height: 8),
+        ChoiceSlab(
           label: 'Ubah kedalaman',
           subtitle: 'Saat ini ${s.depth.label} · hingga ${s.depth.limit} pertanyaan',
           leadingIcon: Symbols.tune_rounded,
@@ -147,6 +154,8 @@ class _SessionBody extends StatelessWidget {
     );
     if (!context.mounted) return;
     switch (action) {
+      case 'review':
+        await _review(context, c);
       case 'depth':
         final d = await showDepthSheet(
           context,
@@ -172,10 +181,9 @@ class _SessionBody extends StatelessWidget {
       title: 'Opsi hasil',
       builder: (ctx) => Column(children: [
         ChoiceSlab(
-          label: 'Ubah ide atau tujuan',
-          subtitle: 'Hasil ini akan diganti oleh klarifikasi baru',
+          label: 'Perbaiki konteks',
           leadingIcon: Symbols.history_edu_rounded,
-          onTap: () => Navigator.pop(ctx, 'idea'),
+          onTap: () => Navigator.pop(ctx, 'review'),
         ),
         const SizedBox(height: 8),
         ChoiceSlab(
@@ -189,15 +197,27 @@ class _SessionBody extends StatelessWidget {
     if (!context.mounted) return;
     if (action == 'new') {
       context.go('/');
-    } else if (action == 'idea') {
-      await _editIdea(context, c);
+    } else if (action == 'review') {
+      await _review(context, c);
     }
   }
 
-  /// REV-03 · Ubah ide atau tujuan. Turn turunan dibuang setelah konfirmasi.
-  Future<void> _editIdea(BuildContext context, SessionController c) async {
+  Future<void> _review(BuildContext context, SessionController c) async {
     final s = c.session;
     if (s == null || c.busy) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => RevisionReviewView(
+        session: s,
+        onEditIdea: (reviewContext) => _editIdea(reviewContext, c),
+        onSave: c.reviseAnswer,
+      ),
+    ));
+  }
+
+  /// REV-03 · Ubah ide atau tujuan. Turn turunan dibuang setelah konfirmasi.
+  Future<bool> _editIdea(BuildContext context, SessionController c) async {
+    final s = c.session;
+    if (s == null || c.busy) return false;
     final text = TextEditingController(text: s.initialInput);
     var purpose = s.purpose;
     final hasContext = s.turns.isNotEmpty || s.generatedResult != null;
@@ -258,9 +278,13 @@ class _SessionBody extends StatelessWidget {
         ]);
       }),
     );
-    if (saved == true) {
-      await c.reviseInput(input: text.text, purpose: purpose);
-    }
+    final input = text.text;
     text.dispose();
+    if (saved != true || !context.mounted) return false;
+    final revised = await c.reviseInput(input: input, purpose: purpose);
+    if (!revised && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Perubahan belum tersimpan. Coba lagi.')));
+    }
+    return revised;
   }
 }

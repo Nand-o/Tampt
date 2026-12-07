@@ -28,6 +28,7 @@ class SessionController extends ChangeNotifier {
 
   bool _busy = false;
   bool get busy => _busy;
+  bool _revising = false;
 
   ComposeIntent? _busyIntent;
   ComposeIntent? get busyIntent => _busyIntent;
@@ -119,7 +120,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> setDraftAnswer(String text) async {
     final s = _session;
-    if (s == null) return;
+    if (s == null || _revising) return;
     _session = s.copyWith(draftAnswer: text.isEmpty ? null : text);
     await _repo.patch(s.id, {'draft_answer': text.isEmpty ? null : text});
   }
@@ -160,7 +161,7 @@ class SessionController extends ChangeNotifier {
   /// Ubah kedalaman tanpa memicu request. Berlaku pada aksi berikutnya (UC-02).
   Future<bool> setDepth(Depth depth) async {
     final s = _session;
-    if (s == null || _busy) return false;
+    if (s == null || _busy || _revising) return false;
     _session = s.copyWith(depth: depth);
     await _repo.patch(s.id, {'depth': depth.wire});
     _notify();
@@ -187,8 +188,7 @@ class SessionController extends ChangeNotifier {
         answer: t,
       ),
     ];
-    await _branch(s.copyWith(turns: kept));
-    return true;
+    return _branch(s, s.copyWith(turns: kept));
   }
 
   /// Revisi input awal atau tujuan: semua turn turunan dibuang setelah konfirmasi di UI.
@@ -197,20 +197,17 @@ class SessionController extends ChangeNotifier {
     if (s == null || _busy) return false;
     final text = (input ?? s.initialInput).trim();
     if (text.isEmpty || countChars(text) > AppConfig.maxInputChars) return false;
-    await _branch(s.copyWith(
+    return _branch(s, s.copyWith(
       initialInput: text,
       purpose: purpose ?? s.purpose,
       purposeResolved: null,
       turns: const [],
     ));
-    return true;
   }
 
-  Future<void> _branch(Session next) async {
-    _activeRequestId = null;
-    _error = null;
-    _storageFailed = false;
-    _session = next.copyWith(
+  Future<bool> _branch(Session previous, Session next) async {
+    if (_revising) return false;
+    final revised = next.copyWith(
       revision: next.revision + 1,
       status: SessionStatus.draft,
       pendingQuestion: null,
@@ -219,13 +216,25 @@ class SessionController extends ChangeNotifier {
       editedPrompt: null,
       pendingAction: null,
     );
-    await _repo.save(_session!);
+    _revising = true;
+    try {
+      if (!await _repo.save(revised) || !identical(_session, previous) || _disposed) return false;
+    } catch (_) {
+      return false;
+    } finally {
+      _revising = false;
+    }
+    _activeRequestId = null;
+    _error = null;
+    _storageFailed = false;
+    _session = revised;
     _notify();
+    return true;
   }
 
   Future<void> updateEditedPrompt(String text) async {
     final s = _session;
-    if (s == null || s.generatedResult == null) return;
+    if (s == null || s.generatedResult == null || _revising) return;
     final value = text == s.generatedResult!.prompt ? null : text;
     _session = s.copyWith(editedPrompt: value);
     await _repo.patch(s.id, {'edited_prompt': value});
@@ -244,7 +253,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> _run(PendingAction action) async {
     final s = _session;
-    if (s == null || _busy || !_canSendAction(action)) return;
+    if (s == null || _busy || _revising || !_canSendAction(action)) return;
     // Kunci segera (sebelum await apa pun) agar ketukan ganda tidak lolos.
     final requestId = _uuid.v4();
     final revision = s.revision;
