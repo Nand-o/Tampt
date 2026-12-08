@@ -64,20 +64,37 @@ def validate_result(result: Result) -> Result:
     return result
 
 
+def _normalize_field(value: object) -> object:
+    """Normalisasi spasi & huruf kapital pada field usulan model agar selaras FieldName."""
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+def _normalize_result_draft(raw: dict) -> dict:
+    unresolved = raw.get("unresolved")
+    if not isinstance(unresolved, list):
+        return raw
+    normalized = [
+        {**item, "field": _normalize_field(item.get("field"))} if isinstance(item, dict) else item
+        for item in unresolved
+    ]
+    return {**raw, "unresolved": normalized}
+
+
 def build_response(req: ComposeRequest, draft: Draft) -> ComposeResponse:
     purpose = resolve_purpose(req, draft.purpose)
     try:
         if draft.kind == "question":
             if req.must_finalize or draft.question is None:
                 raise model_invalid_output()
-            asked = {t.field for t in req.turns}
-            if draft.question.get("field") in asked:
+            asked = {t.field.lower() for t in req.turns}
+            field = _normalize_field(draft.question.get("field"))
+            if field in asked:
                 # Pertanyaan berulang pada field yang sama tidak diterbitkan.
                 raise model_invalid_output()
             options = [o.strip() for o in draft.question.get("options") or [] if o and o.strip()]
             question = Question(
                 id=next_question_id(req),
-                field=draft.question["field"],
+                field=field,
                 text=draft.question["text"].strip(),
                 options=list(dict.fromkeys(options))[:4],
             )
@@ -85,7 +102,7 @@ def build_response(req: ComposeRequest, draft: Draft) -> ComposeResponse:
                 requestId=req.requestId, purposeResolved=purpose, kind="question", question=question
             )
         if draft.kind == "result" and draft.result is not None:
-            result = validate_result(Result.model_validate(draft.result))
+            result = validate_result(Result.model_validate(_normalize_result_draft(draft.result)))
             return ComposeResponse(
                 requestId=req.requestId, purposeResolved=purpose, kind="result", result=result
             )
