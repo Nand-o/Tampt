@@ -66,4 +66,4 @@ HOM-01..04 (termasuk validasi kosong dan batas 3.000), CFG-01/02, DATA-01, SYS-0
 
 REP-01..04 tersedia dari menu pertanyaan dan hasil. Pengguna dapat meninjau metadata dan memilih untuk menyertakan teks AI asli. Setelah pengiriman berhasil, aplikasi menampilkan nomor laporan dari server dan menyimpan nomor terakhir per sesi di SQLite v2.
 
-Sub-varian ERR yang lebih rinci, motion MOT-05, dan konsep P1 masih dalam rencana.
+Sub-varian panel gangguan `ERR-01..05` (termasuk `GENERATION_DISABLED` dan pemulihan sesi tertunda) serta animasi *Titik Susun* `MOT-05` (`560 ms`, mendukung *reduced motion*) sudah diimplementasikan dan terverifikasi pada tes otomatis serta emulator. Fitur P1 (`P1-01` share masuk / `P1-02` pakai ulang hasil) ditunda menunggu hasil pilot `REL-01`.
