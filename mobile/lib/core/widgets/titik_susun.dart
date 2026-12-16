@@ -685,7 +685,8 @@ class _TitikFrame {
   final bool showAccent;
 }
 
-/// Kapsul progres klarifikasi: selesai rapi, dilewati berongga, aktif + mint, berikutnya acak.
+/// Stepper progres klarifikasi bergaya garis titik-titik:
+/// selesai (centang mint), dilewati (strip redup), aktif (ikon kilau AI), berikutnya (lingkaran kosong).
 class ProgressCapsules extends StatelessWidget {
   const ProgressCapsules({
     super.key,
@@ -694,7 +695,7 @@ class ProgressCapsules extends StatelessWidget {
     this.skippedPositions = const {},
   });
 
-  /// Jumlah kapsul = batas pertanyaan mode.
+  /// Jumlah langkah = batas pertanyaan mode.
   final int total;
 
   /// Posisi pertanyaan yang sedang tampil (1-based).
@@ -707,7 +708,9 @@ class ProgressCapsules extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.tc;
     final compact = total > 3;
-    final w = compact ? 44.0 : 60.0;
+    final nodeSize = compact ? 22.0 : 24.0;
+    final lineW = compact ? 16.0 : 28.0;
+
     return Semantics(
       label: 'Pertanyaan $current, hingga $total',
       child: ExcludeSemantics(
@@ -715,28 +718,26 @@ class ProgressCapsules extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (var i = 1; i <= total; i++) ...[
-              if (i > 1) SizedBox(width: compact ? 6 : 10),
-              SizedBox(
-                width: i == current ? w + 4 : w,
-                child: Container(
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: c.surfaceStagePill,
-                    borderRadius: BorderRadius.circular(999),
-                    border: i == current ? Border.all(color: c.accentDot.withValues(alpha: 0.7), width: 1.2) : null,
-                  ),
-                  padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10, vertical: 8),
+              if (i > 1)
+                SizedBox(
+                  width: lineW,
+                  height: nodeSize,
                   child: CustomPaint(
-                    painter: _CapsulePainter(
-                      kind: i < current ? 0 : (i == current ? 1 : 2),
-                      skipped: skippedPositions.contains(i),
-                      seed: 23 + i * 7,
-                      dot: c.textOnStage,
-                      accent: c.accentDot,
-                      halo: c.accentDotHalo,
+                    painter: _StepperLinePainter(
+                      active: i <= current,
+                      color: i <= current ? c.accentDot : c.textOnStage,
                     ),
                   ),
                 ),
+              _StepperNode(
+                size: nodeSize,
+                done: i < current,
+                active: i == current,
+                skipped: skippedPositions.contains(i),
+                accent: c.accentDot,
+                halo: c.accentDotHalo,
+                onStage: c.textOnStage,
+                stageBg: c.surfaceStage,
               ),
             ],
           ],
@@ -746,49 +747,157 @@ class ProgressCapsules extends StatelessWidget {
   }
 }
 
-class _CapsulePainter extends CustomPainter {
-  _CapsulePainter({
-    required this.kind,
+class _StepperNode extends StatelessWidget {
+  const _StepperNode({
+    required this.size,
+    required this.done,
+    required this.active,
     required this.skipped,
-    required this.seed,
-    required this.dot,
     required this.accent,
     required this.halo,
+    required this.onStage,
+    required this.stageBg,
   });
 
-  final int kind; // 0 selesai, 1 aktif, 2 berikutnya
+  final double size;
+  final bool done;
+  final bool active;
   final bool skipped;
-  final int seed;
-  final Color dot, accent, halo;
+  final Color accent;
+  final Color halo;
+  final Color onStage;
+  final Color stageBg;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _StepperNodePainter(
+          done: done,
+          active: active,
+          skipped: skipped,
+          accent: accent,
+          halo: halo,
+          onStage: onStage,
+          stageBg: stageBg,
+        ),
+      ),
+    );
+  }
+}
+
+class _StepperLinePainter extends CustomPainter {
+  _StepperLinePainter({required this.active, required this.color});
+  final bool active;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
       ..isAntiAlias = true
-      ..style = skipped ? PaintingStyle.stroke : PaintingStyle.fill
-      ..strokeWidth = 1.0;
-    final rnd = math.Random(seed);
-    const n = 6;
-    final step = math.min(6.0, size.width / (n + 2));
-    final x0 = (size.width - (n - 1) * step) / 2;
-    for (var row = 0; row < 2; row++) {
-      for (var i = 0; i < n; i++) {
-        var o = Offset(x0 + i * step, size.height / 2 + (row == 0 ? -3.5 : 3.5));
-        if (kind != 0) o += Offset((rnd.nextDouble() - 0.5) * 4, (rnd.nextDouble() - 0.5) * 5);
-        p.color = dot.withValues(alpha: skipped ? 0.65 : (kind == 2 ? 0.55 : 0.95));
-        canvas.drawCircle(o, skipped ? 1.5 : 1.3, p);
-      }
-    }
-    if (kind == 1) {
-      final dotPaint = Paint()..isAntiAlias = true;
-      final at = Offset(x0 + n * step, size.height / 2 + 3.5);
-      dotPaint.color = halo;
-      canvas.drawCircle(at, 5, dotPaint);
-      dotPaint.color = accent;
-      canvas.drawCircle(at, 2.6, dotPaint);
+      ..color = color.withValues(alpha: active ? 0.72 : 0.28);
+    final y = size.height / 2;
+    const spacing = 4.2;
+    final count = math.max(2, (size.width / spacing).floor());
+    final startX = (size.width - (count - 1) * spacing) / 2;
+    for (var i = 0; i < count; i++) {
+      canvas.drawCircle(Offset(startX + i * spacing, y), active ? 1.15 : 1.0, p);
     }
   }
 
   @override
-  bool shouldRepaint(_CapsulePainter old) => old.kind != kind || old.skipped != skipped || old.dot != dot;
+  bool shouldRepaint(_StepperLinePainter old) => old.active != active || old.color != color;
+}
+
+class _StepperNodePainter extends CustomPainter {
+  _StepperNodePainter({
+    required this.done,
+    required this.active,
+    required this.skipped,
+    required this.accent,
+    required this.halo,
+    required this.onStage,
+    required this.stageBg,
+  });
+
+  final bool done;
+  final bool active;
+  final bool skipped;
+  final Color accent;
+  final Color halo;
+  final Color onStage;
+  final Color stageBg;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2 - 1.5;
+    final p = Paint()..isAntiAlias = true;
+
+    if (done && !skipped) {
+      // Selesai dijawab: lingkaran mint solid + centang gelap.
+      p
+        ..style = PaintingStyle.fill
+        ..color = accent;
+      canvas.drawCircle(c, r, p);
+      final check = Path()
+        ..moveTo(c.dx - r * 0.42, c.dy + r * 0.02)
+        ..lineTo(c.dx - r * 0.12, c.dy + r * 0.34)
+        ..lineTo(c.dx + r * 0.45, c.dy - r * 0.30);
+      p
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = stageBg;
+      canvas.drawPath(check, p);
+    } else if (done && skipped) {
+      // Dilewati: lingkaran berongga + strip datar.
+      p
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = onStage.withValues(alpha: 0.45);
+      canvas.drawCircle(c, r, p);
+      p.strokeCap = StrokeCap.round;
+      canvas.drawLine(Offset(c.dx - r * 0.36, c.dy), Offset(c.dx + r * 0.36, c.dy), p);
+    } else if (active) {
+      // Aktif sekarang: ikon kilau AI Tampt (bintang 4 sudut) dengan halo mint.
+      p
+        ..style = PaintingStyle.fill
+        ..color = halo.withValues(alpha: 0.45);
+      canvas.drawCircle(c, r + 2.5, p);
+
+      final s = r * 0.92;
+      final star = Path()
+        ..moveTo(c.dx, c.dy - s)
+        ..quadraticBezierTo(c.dx + s * 0.18, c.dy - s * 0.18, c.dx + s, c.dy)
+        ..quadraticBezierTo(c.dx + s * 0.18, c.dy + s * 0.18, c.dx, c.dy + s)
+        ..quadraticBezierTo(c.dx - s * 0.18, c.dy + s * 0.18, c.dx - s, c.dy)
+        ..quadraticBezierTo(c.dx - s * 0.18, c.dy - s * 0.18, c.dx, c.dy - s)
+        ..close();
+      p.color = accent;
+      canvas.drawPath(star, p);
+    } else {
+      // Berikutnya: lingkaran tipis + titik tengah redup.
+      p
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..color = onStage.withValues(alpha: 0.32);
+      canvas.drawCircle(c, r, p);
+      p
+        ..style = PaintingStyle.fill
+        ..color = onStage.withValues(alpha: 0.25);
+      canvas.drawCircle(c, r * 0.36, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StepperNodePainter old) =>
+      old.done != done ||
+      old.active != active ||
+      old.skipped != skipped ||
+      old.accent != accent ||
+      old.onStage != onStage;
 }
