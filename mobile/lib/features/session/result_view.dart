@@ -246,7 +246,7 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
           bottom: keyboard
               ? const SizedBox.shrink()
               : const SizedBox(
-                  height: 32,
+                  height: 76,
                   child: TitikSusun(state: TitikState.tidy, seed: 88, animateLanding: true),
                 ),
         ),
