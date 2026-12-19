@@ -145,6 +145,60 @@ void main() {
         await _sendLifecycle(t, 'resumed');
       }
     });
+
+    testWidgets('TitikState.tidy tidak menjadwalkan frame berulang setelah pendaratan 560 ms', (t) async {
+      setPhoneSize(t);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: buildTamptTheme(Brightness.light),
+          home: const Scaffold(
+            body: SizedBox(
+              width: 300,
+              height: 76,
+              child: TitikSusun(state: TitikState.tidy, seed: 88, animateLanding: true),
+            ),
+          ),
+        ),
+      );
+      await t.pump(const Duration(milliseconds: 900));
+      expect(_findTitikPainter(t, state: TitikState.tidy).progress.value, 1.0);
+      expect(t.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('morph TitikSusun berlanjut sampai 1.0 setelah AppLifecycleState.paused dan resumed', (t) async {
+      setPhoneSize(t);
+      Widget buildWithState(TitikState s) => MaterialApp(
+            theme: buildTamptTheme(Brightness.light),
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 120,
+                child: TitikSusun(state: s, seed: 8),
+              ),
+            ),
+          );
+
+      await t.pumpWidget(buildWithState(TitikState.cloud));
+      await t.pump(const Duration(milliseconds: 40));
+      await t.pumpWidget(buildWithState(TitikState.composing));
+      await t.pump(const Duration(milliseconds: 160));
+      final pausedVal = _findTitikPainter(t, state: TitikState.composing).morphProgress!.value;
+      expect(pausedVal, inExclusiveRange(0.0, 1.0));
+
+      await _sendLifecycle(t, 'paused');
+      try {
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 900));
+        expect(_findTitikPainter(t, state: TitikState.composing).morphProgress!.value, pausedVal);
+
+        await _sendLifecycle(t, 'resumed');
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 700));
+        expect(_findTitikPainter(t, state: TitikState.composing).morphProgress!.value, 1.0);
+      } finally {
+        await _sendLifecycle(t, 'resumed');
+      }
+    });
   });
 
   group('Aksesibilitas: label, selected, pengumuman satu kali, target sentuh ≥48 dp, dan urutan fokus', () {
@@ -487,6 +541,39 @@ void main() {
       final selesaiRect = t.getRect(find.text('Selesai'));
       final salinRect = t.getRect(find.widgetWithText(PrimaryButton, 'Salin prompt'));
       expect(selesaiRect.overlaps(salinRect), isFalse, reason: 'Tombol Selesai tidak boleh bertumpuk dengan Salin');
+    });
+
+    testWidgets('RES-02 pada 360×800 skala 2.0× dengan padding sistem menjaga tinggi prompt terbaca tanpa overflow',
+        (t) async {
+      setPhoneSize(t, width: 360, height: 800);
+      t.view.padding = const FakeViewPadding(top: 56, bottom: 48); // 28 dp status bar + 24 dp nav bar (dpr=2)
+      t.view.viewPadding = const FakeViewPadding(top: 56, bottom: 48);
+      addTearDown(t.view.resetPadding);
+      addTearDown(t.view.resetViewPadding);
+      t.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final api = ScriptedApi((r) => result(
+            r,
+            prompt: 'Ringkas teks sumber.\n\n[[TEKS_SUMBER]]',
+            unresolved: const [
+              Unresolved(
+                field: 'source_text',
+                label: 'Teks sumber',
+                placeholder: '[[TEKS_SUMBER]]',
+              ),
+            ],
+          ));
+      await t.pumpWidget(testApp(await testServices(api, prefs: {'notice_version': 1})));
+      await _pumpFrames(t, 6);
+      await t.enterText(find.byType(TextField).first, 'Ringkas teks berikut');
+      await t.tap(find.widgetWithText(PrimaryButton, 'Lanjut'));
+      await _pumpFrames(t, 12);
+
+      expect(t.takeException(), isNull, reason: 'RES-02 pada 360×800 2.0× harus bebas overflow');
+      final fieldBox = t.renderObject<RenderBox>(find.byType(TextField).first);
+      expect(fieldBox.size.height, greaterThanOrEqualTo(40.0), reason: 'Area teks prompt harus tetap terbaca');
+      expect(find.widgetWithText(PrimaryButton, 'Salin prompt'), findsOneWidget);
     });
   });
 }
