@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -230,6 +231,76 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
       if (edited) 'Diedit',
     ].join(' · ');
 
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final usableHeight = MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).vertical;
+    final motifHeight = (textScale >= 1.5 || usableHeight < 700) ? 32.0 : 68.0;
+
+    Widget buildPaper() => Container(
+          padding: const EdgeInsets.fromLTRB(20, 16, 14, 8),
+          decoration: BoxDecoration(
+            color: tc.surfaceRaised,
+            borderRadius: BorderRadius.circular(TamptRadius.paper),
+            border: Border.all(color: _editing ? tc.accentStrong : tc.borderComposer, width: _editing ? 1.5 : 1),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: empty && !_editing
+                    ? _EmptyPaper(onRestore: _restoreOriginal, onWrite: _toggleEdit)
+                    : Scrollbar(
+                        child: TextField(
+                          controller: _text,
+                          focusNode: _focus,
+                          readOnly: !_editing,
+                          showCursor: _editing,
+                          expands: true,
+                          maxLines: null,
+                          minLines: null,
+                          textAlignVertical: TextAlignVertical.top,
+                          keyboardType: TextInputType.multiline,
+                          style: TamptType.bodyPaper.copyWith(color: tc.textPrimary),
+                          decoration: const InputDecoration.collapsed(hintText: 'Tulis promptmu di sini'),
+                        ),
+                      ),
+              ),
+              if (empty && _editing) _EmptyPaper(onRestore: _restoreOriginal),
+              if (!compactEditBar)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: _toggleEdit,
+                      customBorder: const StadiumBorder(),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                        child: Center(
+                          widthFactor: 1,
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
+                            decoration: BoxDecoration(
+                              color: tc.surfaceSunken,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(_editing ? Symbols.check_rounded : Symbols.edit_rounded,
+                                  size: 20, color: tc.accentStrong),
+                              const SizedBox(width: 8),
+                              Text(_editing ? 'Selesai' : 'Edit',
+                                  style: TamptType.labelButton.copyWith(color: tc.accentStrong)),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+
     final content = Column(
       children: [
         SessionBand(
@@ -245,102 +316,57 @@ class _ResultViewState extends State<ResultView> with WidgetsBindingObserver {
           center: BandStatusPill(ready: ready),
           bottom: keyboard
               ? const SizedBox.shrink()
-              : const SizedBox(
-                  height: 32,
-                  child: TitikSusun(state: TitikState.tidy, seed: 88, animateLanding: true),
+              : SizedBox(
+                  height: motifHeight,
+                  child: const TitikSusun(state: TitikState.tidy, seed: 88, animateLanding: true),
                 ),
         ),
         Expanded(
           child: Padding(
             padding: EdgeInsets.fromLTRB(gutter, 10, gutter, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!keyboard) ...[
-                  Row(children: [
-                    PurposeGlyph(GlyphKind.forResolved(s.purposeResolved), size: 24),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(meta, style: TamptType.support.copyWith(color: tc.textSecondary)),
-                    ),
-                  ]),
-                  const SizedBox(height: 4),
-                  if (unresolved.isNotEmpty) _UnresolvedBanner(items: unresolved, onTap: _jumpTo),
-                  if (result.refinements.isNotEmpty)
-                    _RefinementRow(
-                      items: result.refinements,
-                      open: _refinementsOpen,
-                      onToggle: () => setState(() => _refinementsOpen = !_refinementsOpen),
-                    ),
-                ],
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 14, 8),
-                    decoration: BoxDecoration(
-                      color: tc.surfaceRaised,
-                      borderRadius: BorderRadius.circular(TamptRadius.paper),
-                      border: Border.all(color: _editing ? tc.accentStrong : tc.borderComposer, width: _editing ? 1.5 : 1),
-                    ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final headerItems = <Widget>[
+                  if (!keyboard) ...[
+                    Row(children: [
+                      PurposeGlyph(GlyphKind.forResolved(s.purposeResolved), size: 24),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(meta, style: TamptType.support.copyWith(color: tc.textSecondary)),
+                      ),
+                    ]),
+                    const SizedBox(height: 4),
+                    if (unresolved.isNotEmpty) _UnresolvedBanner(items: unresolved, onTap: _jumpTo),
+                    if (result.refinements.isNotEmpty)
+                      _RefinementRow(
+                        items: result.refinements,
+                        open: _refinementsOpen,
+                        onToggle: () => setState(() => _refinementsOpen = !_refinementsOpen),
+                      ),
+                  ],
+                ];
+
+                final tight = textScale >= 1.5 || constraints.maxHeight < 280;
+                if (tight) {
+                  final paperHeight = math.max(140.0, constraints.maxHeight * 0.45);
+                  return SingleChildScrollView(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: empty && !_editing
-                              ? _EmptyPaper(onRestore: _restoreOriginal, onWrite: _toggleEdit)
-                              : Scrollbar(
-                                  child: TextField(
-                                    controller: _text,
-                                    focusNode: _focus,
-                                    readOnly: !_editing,
-                                    showCursor: _editing,
-                                    expands: true,
-                                    maxLines: null,
-                                    minLines: null,
-                                    textAlignVertical: TextAlignVertical.top,
-                                    keyboardType: TextInputType.multiline,
-                                    style: TamptType.bodyPaper.copyWith(color: tc.textPrimary),
-                                    decoration: const InputDecoration.collapsed(hintText: 'Tulis promptmu di sini'),
-                                  ),
-                                ),
-                        ),
-                        if (empty && _editing) _EmptyPaper(onRestore: _restoreOriginal),
-                        if (!compactEditBar)
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: InkWell(
-                                onTap: _toggleEdit,
-                                customBorder: const StadiumBorder(),
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                                  child: Center(
-                                    widthFactor: 1,
-                                    child: Container(
-                                      constraints: const BoxConstraints(minHeight: 44),
-                                      padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
-                                      decoration: BoxDecoration(
-                                        color: tc.surfaceSunken,
-                                        borderRadius: BorderRadius.circular(999),
-                                      ),
-                                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                        Icon(_editing ? Symbols.check_rounded : Symbols.edit_rounded,
-                                            size: 20, color: tc.accentStrong),
-                                        const SizedBox(width: 8),
-                                        Text(_editing ? 'Selesai' : 'Edit',
-                                            style: TamptType.labelButton.copyWith(color: tc.accentStrong)),
-                                      ]),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                        ...headerItems,
+                        SizedBox(height: paperHeight, child: buildPaper()),
                       ],
                     ),
-                  ),
-                ),
-              ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...headerItems,
+                    Expanded(child: buildPaper()),
+                  ],
+                );
+              },
             ),
           ),
         ),
