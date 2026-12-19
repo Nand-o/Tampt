@@ -65,10 +65,7 @@ class _TitikSusunState extends State<TitikSusun>
     duration: TitikSusun._morphDuration,
     value: 1.0,
   );
-  late final AnimationController _typing = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 3600),
-  );
+  final TitikGeometryCache _geometryCache = TitikGeometryCache();
   late List<TitikDot> _cloudDots;
   late List<TitikJitter> _jitterDots;
   TitikState? _fromState;
@@ -122,7 +119,6 @@ class _TitikSusunState extends State<TitikSusun>
       _paused = true;
       _anim.stop();
       _morph.stop();
-      _typing.stop();
     } else if (state == AppLifecycleState.resumed) {
       _paused = false;
       _sync(restartLanding: false);
@@ -133,7 +129,6 @@ class _TitikSusunState extends State<TitikSusun>
     if (_paused) {
       _anim.stop();
       _morph.stop();
-      _typing.stop();
       return;
     }
     if (_reduceMotion) {
@@ -141,13 +136,13 @@ class _TitikSusunState extends State<TitikSusun>
       _anim.value = 1;
       _morph.stop();
       _morph.value = 1;
-      _typing.stop();
-      _typing.value = 0;
       _fromState = null;
       return;
     }
+    if (_fromState != null && !_morph.isCompleted && !_morph.isAnimating) {
+      _morph.forward();
+    }
     if (widget.state == TitikState.tidy) {
-      if (!_typing.isAnimating) _typing.repeat();
       if (widget.animateLanding) {
         _anim.duration = TitikSusun.mot05Duration;
         if (restartLanding) {
@@ -161,7 +156,6 @@ class _TitikSusunState extends State<TitikSusun>
       }
       return;
     }
-    _typing.stop();
     final looping = widget.state == TitikState.cloud || widget.state == TitikState.composing;
     if (looping) {
       _anim.duration = TitikSusun._ambientDuration;
@@ -177,7 +171,6 @@ class _TitikSusunState extends State<TitikSusun>
     WidgetsBinding.instance.removeObserver(this);
     _anim.dispose();
     _morph.dispose();
-    _typing.dispose();
     super.dispose();
   }
 
@@ -196,7 +189,7 @@ class _TitikSusunState extends State<TitikSusun>
               seed: widget.seed,
               progress: _anim,
               morphProgress: _morph,
-              typingProgress: _typing,
+              geometryCache: _geometryCache,
               cloudDots: _cloudDots,
               jitterDots: _jitterDots,
               reduceMotion: _reduceMotion,
@@ -233,18 +226,18 @@ class TitikSusunPainter extends CustomPainter {
     required this.halo,
     this.fromState,
     this.morphProgress,
-    this.typingProgress,
+    TitikGeometryCache? geometryCache,
     List<TitikDot>? cloudDots,
     List<TitikJitter>? jitterDots,
     this.reduceMotion = false,
     this.density = 1,
-  })  : cloudDots = cloudDots ?? generateCloud(seed, TitikSusun._maxDots),
+  })  : geometryCache = geometryCache ?? TitikGeometryCache(),
+        cloudDots = cloudDots ?? generateCloud(seed, TitikSusun._maxDots),
         jitterDots = jitterDots ?? generateJitter(seed, TitikSusun._maxDots),
         super(
           repaint: Listenable.merge([
             progress,
             ?morphProgress,
-            ?typingProgress,
           ]),
         );
 
@@ -253,7 +246,7 @@ class TitikSusunPainter extends CustomPainter {
   final int seed;
   final Animation<double> progress;
   final Animation<double>? morphProgress;
-  final Animation<double>? typingProgress;
+  final TitikGeometryCache geometryCache;
   final List<TitikDot> cloudDots;
   final List<TitikJitter> jitterDots;
   final Color dotColor;
@@ -331,13 +324,22 @@ class TitikSusunPainter extends CustomPainter {
       case TitikState.composing:
         return _buildWaveformFrame(w, h, t);
       case TitikState.tidy:
-        final pulseT = reduceMotion ? 0.0 : (typingProgress?.value ?? 0.0);
-        final badge = _buildCheckBadgeFrame(w, h, pulseT);
+        final badge = geometryCache._getCheckBadge(
+          w,
+          h,
+          density,
+          () => _buildCheckBadgeFrame(w, h, 0.0),
+        );
         if (reduceMotion || rawProgress >= 1.0) {
           return badge;
         }
         // MOT-05: mendarat dari planet halftone ke lencana cek halftone 3D.
-        final planet = _buildPlanetFrame(w, h, 0.0);
+        final planet = geometryCache._getInitialPlanet(
+          w,
+          h,
+          density,
+          () => _buildPlanetFrame(w, h, 0.0),
+        );
         final e = TitikSusun.mot05Curve.transform(rawProgress);
         final dots = List<_RenderedDot>.generate(badge.dots.length, (i) {
           final src = planet.dots.isNotEmpty
@@ -359,12 +361,14 @@ class TitikSusunPainter extends CustomPainter {
           showAccent: badge.showAccent,
         );
       case TitikState.disconnected:
-        final count = math.min(totalTidy, jitterDots.length);
-        final dots = List<_RenderedDot>.generate(count, (i) {
-          final j = jitterDots[i];
-          return _RenderedDot(tidySlot(i) + Offset(j.dx, j.dy), 1.2, j.alpha);
-        }, growable: false);
-        return _TitikFrame(dots: dots, accentAt: tidyCaret, accentPulse: 0.0, showAccent: false);
+        return geometryCache._getDisconnected(w, h, seed, () {
+          final count = math.min(totalTidy, jitterDots.length);
+          final dots = List<_RenderedDot>.generate(count, (i) {
+            final j = jitterDots[i];
+            return _RenderedDot(tidySlot(i) + Offset(j.dx, j.dy), 1.2, j.alpha);
+          }, growable: false);
+          return _TitikFrame(dots: dots, accentAt: tidyCaret, accentPulse: 0.0, showAccent: false);
+        });
     }
   }
 
@@ -683,6 +687,36 @@ class _TitikFrame {
   final Offset accentAt;
   final double accentPulse;
   final bool showAccent;
+}
+
+class TitikGeometryCache {
+  String? _badgeKey;
+  _TitikFrame? _badgeFrame;
+  String? _planetKey;
+  _TitikFrame? _planetFrame;
+  String? _disconnectedKey;
+  _TitikFrame? _disconnectedFrame;
+
+  _TitikFrame _getCheckBadge(double w, double h, double density, _TitikFrame Function() build) {
+    final key = '$w:$h:$density';
+    if (_badgeKey == key && _badgeFrame != null) return _badgeFrame!;
+    _badgeKey = key;
+    return _badgeFrame = build();
+  }
+
+  _TitikFrame _getInitialPlanet(double w, double h, double density, _TitikFrame Function() build) {
+    final key = '$w:$h:$density';
+    if (_planetKey == key && _planetFrame != null) return _planetFrame!;
+    _planetKey = key;
+    return _planetFrame = build();
+  }
+
+  _TitikFrame _getDisconnected(double w, double h, int seed, _TitikFrame Function() build) {
+    final key = '$w:$h:$seed';
+    if (_disconnectedKey == key && _disconnectedFrame != null) return _disconnectedFrame!;
+    _disconnectedKey = key;
+    return _disconnectedFrame = build();
+  }
 }
 
 /// Stepper progres klarifikasi bergaya garis titik-titik:
